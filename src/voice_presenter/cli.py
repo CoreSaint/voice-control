@@ -36,6 +36,18 @@ def gui(
 
 
 @app.command()
+def dictate(
+    config: Annotated[
+        Path | None, typer.Option("--config", "-c", help="Path to config.toml")
+    ] = None,
+) -> None:
+    """Open the dedicated Voxtype-style Voice Dictation window (clipboard or direct typing)."""
+    from voice_presenter.dictate_gui import launch_dictate_gui
+
+    launch_dictate_gui(config_path=config)
+
+
+@app.command()
 def run(
     config: Annotated[
         Path | None, typer.Option("--config", "-c", help="Path to config.toml")

@@ -48,6 +48,7 @@ voice-presenter = "voice_presenter.cli:app"
 
 [project.gui-scripts]
 voice-control-gui = "voice_presenter.gui:launch_gui"
+voice-dictate-gui = "voice_presenter.dictate_gui:launch_dictate_gui"
 voice-presenter-gui = "voice_presenter.gui:launch_gui"
 
 [tool.hatch.build.targets.wheel]
