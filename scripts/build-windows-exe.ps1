@@ -1,4 +1,4 @@
-# Optional: package Voice Presenter into a standalone Windows .exe using PyInstaller
+# Optional: package the Polish GUI into a standalone Windows .exe (no terminal window)
 # Run on Windows after `uv sync --extra stt`:
 #   powershell -ExecutionPolicy Bypass -File scripts\build-windows-exe.ps1
 
@@ -6,11 +6,12 @@ $ErrorActionPreference = "Stop"
 
 uv pip install pyinstaller
 uv run pyinstaller `
-    --name voice-presenter `
+    --name VoicePresenter `
     --onedir `
-    --console `
+    --windowed `
     --collect-all faster_whisper `
     --collect-all ctranslate2 `
-    src/voice_presenter/cli.py
+    src/voice_presenter/gui.py
 
-Write-Host "`nBuilt standalone folder in dist\voice-presenter\voice-presenter.exe" -ForegroundColor Green
+Copy-Item "config.example.toml" "dist\VoicePresenter\config.toml" -Force
+Write-Host "`nBuilt standalone GUI app in dist\VoicePresenter\VoicePresenter.exe" -ForegroundColor Green

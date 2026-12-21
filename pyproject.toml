@@ -37,6 +37,9 @@ dev = [
 [project.scripts]
 voice-presenter = "voice_presenter.cli:app"
 
+[project.gui-scripts]
+voice-presenter-gui = "voice_presenter.gui:launch_gui"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/voice_presenter"]
 

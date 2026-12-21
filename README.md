@@ -50,25 +50,18 @@ uv run voice-presenter run --dry-run
 
 ---
 
-## Quick Start (Windows — Presentation Machine)
+## Quick Start (Windows — Double-Click Setup for Non-Technical Users)
 
-1. Clone this repository on the Windows machine:
+1. Install [Ollama for Windows](https://ollama.com/download/windows) (one-time click-through installer).
+2. Download or clone this repository onto the Windows PC:
    ```powershell
    git clone https://github.com/CoreSaint/voice-presenter.git
-   cd voice-presenter
    ```
-2. Install [Ollama for Windows](https://ollama.com/download/windows) (or `llama-server.exe`) and run:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1
-   ```
-3. Run a dry-run rehearsal:
-   ```powershell
-   uv run voice-presenter run --dry-run
-   ```
-4. Go live:
-   ```powershell
-   uv run voice-presenter run --mode presentation
-   ```
+   *(Or click **Code → Download ZIP** on GitHub and unzip it.)*
+3. Double-click **`Install Voice Presenter.bat`** once. It automatically installs Python/dependencies, downloads Polish Whisper `large-v3-turbo` and `gemma4:e4b`, and creates a **`Voice Presenter`** icon on the **Desktop**.
+4. From then on, the presenter just **double-clicks the `Voice Presenter` Desktop icon** (or **`Start Voice Presenter.bat`**) — it opens a simple Polish window with a big Pause/Resume button, live mic meter, and no terminal window.
+
+*(Optional: when you're ready to hand over a compiled folder with zero Python/uv setup, run `scripts\build-windows-exe.ps1` on Windows to build `dist\VoicePresenter\VoicePresenter.exe`.)*
 
 ---
 

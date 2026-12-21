@@ -62,8 +62,10 @@ class UtteranceCapture:
     def iter_utterances(
         self,
         stop_check: Callable[[], bool] | None = None,
+        is_paused: Callable[[], bool] | None = None,
         wake_detector: Any | None = None,
         on_wake: Callable[[float], None] | None = None,
+        on_level: Callable[[float], None] | None = None,
     ) -> Iterator[np.ndarray]:
         """Yield speech segments.
 
@@ -108,6 +110,20 @@ class UtteranceCapture:
                 except queue.Empty:
                     continue
 
+                if is_paused and is_paused():
+                    if in_speech:
+                        recording = []
+                        in_speech = False
+                        silent_frames = 0
+                        speech_frames = 0
+                    if on_level:
+                        on_level(0.0)
+                    continue
+
+                rms = self._rms(frame)
+                if on_level:
+                    on_level(rms)
+
                 if not armed and wake_detector is not None:
                     detected, score = wake_detector.process_frame(frame)
                     if detected:
@@ -122,7 +138,6 @@ class UtteranceCapture:
                             on_wake(score)
                     continue
 
-                rms = self._rms(frame)
                 is_voice = rms >= self.config.vad_rms_threshold
 
                 if not in_speech:

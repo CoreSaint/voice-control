@@ -13,6 +13,7 @@ from voice_presenter.adapters import get_os_adapter
 from voice_presenter.audio import SpokenTriggerGate, list_input_devices
 from voice_presenter.config import load_config
 from voice_presenter.executor import ActionExecutor
+from voice_presenter.gui import launch_gui
 from voice_presenter.pipeline import VoicePresenterPipeline
 from voice_presenter.router import CommandRouter
 
@@ -22,6 +23,16 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 console = Console()
+
+
+@app.command()
+def gui(
+    config: Annotated[
+        Path | None, typer.Option("--config", "-c", help="Path to config.toml")
+    ] = None,
+) -> None:
+    """Open the simple Polish presenter GUI window (double-click friendly)."""
+    launch_gui(config_path=config)
 
 
 @app.command()
