@@ -10,7 +10,7 @@ uv pip install pyinstaller
 if ($LASTEXITCODE -ne 0) { throw "Failed to install pyinstaller" }
 
 uv run pyinstaller `
-    --name VoicePresenter `
+    --name VoiceControl `
     --onedir `
     --windowed `
     --collect-all onnx_asr `
@@ -32,6 +32,6 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $cfgText = [System.IO.File]::ReadAllText((Join-Path $ProjectDir "config.example.toml"), $Utf8NoBom)
 $cfgText = $cfgText.Replace('mode = "prefix"', 'mode = "presentation"')
-[System.IO.File]::WriteAllText((Join-Path $ProjectDir "dist\VoicePresenter\config.toml"), $cfgText, $Utf8NoBom)
+[System.IO.File]::WriteAllText((Join-Path $ProjectDir "dist\VoiceControl\config.toml"), $cfgText, $Utf8NoBom)
 
-Write-Host "`nBuilt standalone GUI app in dist\VoicePresenter\VoicePresenter.exe" -ForegroundColor Green
+Write-Host "`nBuilt standalone GUI app in dist\VoiceControl\VoiceControl.exe" -ForegroundColor Green

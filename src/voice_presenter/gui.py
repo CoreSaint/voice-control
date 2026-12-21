@@ -207,7 +207,7 @@ class PresenterGUI:
         self._device_label_to_spec: dict[str, str] = {}
 
         self.root = tk.Tk()
-        self.root.title("Voice Presenter — Sterowanie Głosowe")
+        self.root.title("Voice Control — Sterowanie Głosowe")
         self.root.geometry("560x695")
         self.root.minsize(500, 620)
         self.root.configure(bg="#111827")
@@ -239,7 +239,7 @@ class PresenterGUI:
 
         tk.Label(
             header,
-            text="Voice Presenter",
+            text="Voice Control",
             font=(font_family, 16, "bold"),
             fg=fg,
             bg=bg,

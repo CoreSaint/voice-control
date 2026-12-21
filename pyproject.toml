@@ -42,9 +42,11 @@ dev = [
 ]
 
 [project.scripts]
+voice-control = "voice_presenter.cli:app"
 voice-presenter = "voice_presenter.cli:app"
 
 [project.gui-scripts]
+voice-control-gui = "voice_presenter.gui:launch_gui"
 voice-presenter-gui = "voice_presenter.gui:launch_gui"
 
 [tool.hatch.build.targets.wheel]

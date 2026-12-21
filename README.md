@@ -1,6 +1,6 @@
-# Voice Presenter
+# Voice Control
 
-Cross-platform, 100% local voice controller for live presentations in **Polish** (and English).
+Cross-platform, 100% local voice controller for Windows & Linux (Polish and English).
 
 - **Develop & test on Linux (Hyprland)** via `hyprctl`, `wtype`, and `wpctl`.
 - **Run natively on Windows** via Win32 `EnumWindows`, `SendInput` (including `KEYEVENTF_UNICODE` for Polish diacritics), `pycaw` audio control, and optional **PowerPoint COM** slideshow automation (works even when PowerPoint is unfocused on a projector).
@@ -13,7 +13,7 @@ Cross-platform, 100% local voice controller for live presentations in **Polish**
 ## Quick Start (Linux Hyprland — Dev Machine)
 
 ```bash
-cd ~/Projects/voice-presenter
+cd ~/Projects/voice-control
 cp config.example.toml config.toml
 
 # Core CLI + fast-path + LLM router + tests
@@ -55,11 +55,11 @@ uv run voice-presenter run --dry-run
 1. Install [Ollama for Windows](https://ollama.com/download/windows) (one-time click-through installer).
 2. Download or clone this repository onto the Windows PC:
    ```powershell
-   git clone https://github.com/CoreSaint/voice-presenter.git
+   git clone https://github.com/CoreSaint/voice-control.git
    ```
    *(Or click **Code → Download ZIP** on GitHub and unzip it.)*
-3. Double-click **`Install Voice Presenter.bat`** once. It automatically installs Python/dependencies, downloads **Parakeet TDT 0.6B v3** (Polish/EU speech recognition, ONNX CPU) and **`gemma4:e4b`**, and creates a **`Voice Presenter`** icon on the **Desktop**.
-4. From then on, the presenter just **double-clicks the `Voice Presenter` Desktop icon** (or **`Start Voice Presenter.bat`**) — it opens a simple Polish window with a big Pause/Resume button, live mic meter, and no terminal window.
+3. Double-click **`Install Voice Control.bat`** once. It automatically installs Python/dependencies, downloads **Parakeet TDT 0.6B v3** (Polish/EU speech recognition, ONNX CPU) and **`gemma4:e4b`**, and creates a **`Voice Control`** icon on the **Desktop**.
+4. From then on, just **double-click the `Voice Control` Desktop icon** (or **`Start Voice Control.bat`**) — it opens a simple Polish window with a big Pause/Resume button, live mic meter, and no terminal window.
 
 *(Optional: when you're ready to hand over a compiled folder with zero Python/uv setup, run `scripts\build-windows-exe.ps1` on Windows to build `dist\VoicePresenter\VoicePresenter.exe`.)*
 

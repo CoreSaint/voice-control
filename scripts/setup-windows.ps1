@@ -8,7 +8,7 @@ Set-Location $ProjectDir
 
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
-Write-Host "=== Voice Presenter - Instalacja Windows ===" -ForegroundColor Cyan
+Write-Host "=== Voice Control - Instalacja Windows ===" -ForegroundColor Cyan
 
 # 1. Install uv if needed
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
@@ -84,25 +84,25 @@ if ($OllamaBin -and (Test-Path $OllamaBin)) {
     Write-Host "      a potem uruchom ten instalator ponownie (szybkie komendy slajdow dzialaja juz teraz!)." -ForegroundColor Yellow
 }
 
-# 6. Create Desktop shortcut "Voice Presenter" (opens clean GUI with zero terminal window)
-$GuiExe = Join-Path $ProjectDir ".venv\Scripts\voice-presenter-gui.exe"
+# 6. Create Desktop shortcut "Voice Control" (opens clean GUI with zero terminal window)
+$GuiExe = Join-Path $ProjectDir ".venv\Scripts\voice-control-gui.exe"
 if (-not (Test-Path $GuiExe)) {
     throw "Brak pliku $GuiExe po instalacji."
 }
 try {
     $Desktop = [Environment]::GetFolderPath("Desktop")
-    $ShortcutPath = Join-Path $Desktop "Voice Presenter.lnk"
+    $ShortcutPath = Join-Path $Desktop "Voice Control.lnk"
     $WshShell = New-Object -ComObject WScript.Shell
     $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
     $Shortcut.TargetPath = $GuiExe
     $Shortcut.WorkingDirectory = $ProjectDir
-    $Shortcut.Description = "Voice Presenter - Sterowanie glosowe prezentacja"
+    $Shortcut.Description = "Voice Control - Sterowanie glosowe komputerem"
     $Shortcut.IconLocation = "$env:SystemRoot\System32\shell32.dll,168"
     $Shortcut.Save()
     Write-Host "`nUtworzono skrot na Pulpicie: $ShortcutPath" -ForegroundColor Green
 } catch {
-    Write-Host "`nNie udalo sie utworzyc skrotu na Pulpicie (mozesz uruchamiac 'Start Voice Presenter.bat')." -ForegroundColor Yellow
+    Write-Host "`nNie udalo sie utworzyc skrotu na Pulpicie (mozesz uruchamiac 'Start Voice Control.bat')." -ForegroundColor Yellow
 }
 
 Write-Host "`n=== GOTOWE! ===" -ForegroundColor Green
-Write-Host "Kliknij dwukrotnie ikone 'Voice Presenter' na Pulpicie (lub 'Start Voice Presenter.bat')." -ForegroundColor Green
+Write-Host "Kliknij dwukrotnie ikone 'Voice Control' na Pulpicie (lub 'Start Voice Control.bat')." -ForegroundColor Green
