@@ -36,12 +36,13 @@ from voice_presenter.audio import (
 from voice_presenter.config import AppConfig, load_config
 from voice_presenter.executor import ActionExecutor
 from voice_presenter.router import CommandRouter
+from voice_presenter.router.dictation import match_dictation_start, match_dictation_stop
 
 logger = logging.getLogger(__name__)
 
 MODE_LABELS: dict[str, Literal["presentation", "prefix"]] = {
-    "Tryb prezentacji (slajdy bez hasła + 'Komputer, ...')": "presentation",
-    "Tylko z hasłem 'Komputer, ...' (najbezpieczniejszy)": "prefix",
+    "Tryb prezentacji (slajdy bez hasła + 'Dell, ...')": "presentation",
+    "Tylko z hasłem 'Dell, ...' (najbezpieczniejszy)": "prefix",
 }
 
 FEEDBACK_LABELS: dict[str, Literal["off", "chime", "voice"]] = {
@@ -196,6 +197,7 @@ class PresenterGUI:
 
         self._stop_event = threading.Event()
         self._paused_event = threading.Event()
+        self._dictation_event = threading.Event()
         self._restart_capture_event = threading.Event()
         self._ready = False
         self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
@@ -208,8 +210,8 @@ class PresenterGUI:
 
         self.root = tk.Tk()
         self.root.title("Voice Control — Sterowanie Głosowe")
-        self.root.geometry("560x695")
-        self.root.minsize(500, 620)
+        self.root.geometry("560x730")
+        self.root.minsize(500, 650)
         self.root.configure(bg="#111827")
 
         self._build_ui()
@@ -421,6 +423,22 @@ class PresenterGUI:
         )
         follow_cb.pack(anchor="w", pady=(0, 4))
 
+        self.dictation_var = tk.BooleanVar(value=False)
+        dict_cb = tk.Checkbutton(
+            opts_card,
+            text="Tryb dyktowania (wpisuj wszystko co mówisz; 'koniec dyktowania' wyłącza)",
+            variable=self.dictation_var,
+            command=self._on_dictation_change,
+            takefocus=0,
+            bg=card,
+            fg=fg,
+            selectcolor="#111827",
+            activebackground=card,
+            activeforeground=fg,
+            font=(font_family, 9),
+        )
+        dict_cb.pack(anchor="w", pady=(0, 4))
+
         self.dry_run_var = tk.BooleanVar(value=self.cfg.general.dry_run)
         dry_cb = tk.Checkbutton(
             opts_card,
@@ -470,8 +488,8 @@ class PresenterGUI:
 
         # Polish quick cheat-sheet
         tips = (
-            'Przykłady:  "następny slajd"  •  "poprzedni slajd"  •  "Komputer, drugi slajd"\n'
-            '"Komputer, przełącz na PowerPointa"  •  "Komputer, pokaż przeglądarkę"  •  "Komputer, wycisz"'
+            'Przykłady:  "następny slajd"  •  "Dell, wpisz dzień dobry"  •  "Dell, zacznij dyktowanie"\n'
+            '"Dell, przełącz na PowerPointa"  •  "Dell, pokaż przeglądarkę"  •  "Dell, wycisz"'
         )
         tk.Label(
             main,
@@ -511,6 +529,16 @@ class PresenterGUI:
     def _on_follow_up_change(self) -> None:
         with self._lock:
             self.cfg.trigger.follow_up_enabled = bool(self.follow_up_var.get())
+
+    def _on_dictation_change(self) -> None:
+        if self.dictation_var.get():
+            self._dictation_event.set()
+            if self._ready and not self._paused_event.is_set():
+                self.status_lbl.configure(text="● Dyktowanie…", fg="#a855f7")
+        else:
+            self._dictation_event.clear()
+            if self._ready and not self._paused_event.is_set():
+                self.status_lbl.configure(text="● Słucham…", fg="#22c55e")
 
     def _on_thresh_change(self, val: str) -> None:
         new_val = float(val)
@@ -624,6 +652,38 @@ class PresenterGUI:
                             trigger_cfg = self.cfg.trigger.model_copy()
                             executor.dry_run = self.cfg.general.dry_run
 
+                        # Continuous dictation mode: type everything until "koniec dyktowania"
+                        if self._dictation_event.is_set():
+                            if match_dictation_stop(transcript, trigger_cfg.prefixes):
+                                self._dictation_event.clear()
+                                self._feedback.play_phrase("Koniec dyktowania")
+                                logger.info("DICTATION STOP | stt=%.0fms | text=%r", stt_ms, transcript)
+                                self._ui_queue.put(("dictation", False))
+                                self._ui_queue.put(("action", ("■ Koniec dyktowania", "#9ca3af")))
+                                if not self._paused_event.is_set():
+                                    self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+                                continue
+                            try:
+                                if executor.dry_run:
+                                    msg = f'[TEST] ✎ "{transcript}"'
+                                else:
+                                    adapter.type_text(transcript + " ")
+                                    msg = f'✎ Wpisano: "{transcript}"'
+                                logger.info(
+                                    "DICTATED | dry_run=%s | stt=%.0fms | text=%r",
+                                    executor.dry_run,
+                                    stt_ms,
+                                    transcript,
+                                )
+                                self._ui_queue.put(("action", (msg, "#a855f7")))
+                            except Exception as exc:
+                                self._feedback.play_skip()
+                                logger.exception("Dictation typing failed")
+                                self._ui_queue.put(("action", (f"Błąd dyktowania: {exc}", "#ef4444")))
+                            if not self._paused_event.is_set():
+                                self._ui_queue.put(("status", ("● Dyktowanie…", "#a855f7")))
+                            continue
+
                         gate = SpokenTriggerGate(trigger_cfg)
                         trig = gate.check(transcript)
                         in_follow_up = (
@@ -652,6 +712,18 @@ class PresenterGUI:
                             matched_label,
                             command_text,
                         )
+                        if match_dictation_start(command_text):
+                            self._dictation_event.set()
+                            follow_up_until = 0.0
+                            self._feedback.play_phrase("Dyktowanie włączone")
+                            logger.info("DICTATION START | match=%s | cmd=%r", matched_label, command_text)
+                            self._ui_queue.put(("dictation", True))
+                            self._ui_queue.put(
+                                ("action", ("✎ Dyktowanie włączone — powiedz 'koniec dyktowania'", "#a855f7"))
+                            )
+                            if not self._paused_event.is_set():
+                                self._ui_queue.put(("status", ("● Dyktowanie…", "#a855f7")))
+                            continue
                         try:
                             windows = adapter.list_windows()
                             decision = router.route(
@@ -757,6 +829,8 @@ class PresenterGUI:
             elif kind == "action":
                 text, color = payload  # type: ignore[misc]
                 self.action_lbl.configure(text=f"Akcja: {text}", fg=color)
+            elif kind == "dictation":
+                self.dictation_var.set(bool(payload))
 
         if not self._stop_event.is_set():
             self.root.after(60, self._drain_ui_queue)

@@ -6,17 +6,17 @@ from voice_presenter.config import TriggerConfig
 
 def test_prefix_trigger_strips_prefix_preserving_polish_diacritics() -> None:
     gate = SpokenTriggerGate(TriggerConfig(mode="prefix"))
-    res = gate.check("Komputer, przełącz na przeglądarkę i następny slajd")
+    res = gate.check("Dell, przełącz na przeglądarkę i następny slajd")
     assert res.triggered is True
-    assert res.matched_trigger == "komputer"
+    assert res.matched_trigger == "dell"
     assert res.command == "przełącz na przeglądarkę i następny slajd"
 
 
 def test_multiword_prefix_works_mid_sentence() -> None:
     gate = SpokenTriggerGate(TriggerConfig(mode="prefix"))
-    res = gate.check("I to kończy ten temat, hej komputer następny slajd")
+    res = gate.check("I to kończy ten temat, hej dell następny slajd")
     assert res.triggered is True
-    assert res.matched_trigger == "hej komputer"
+    assert res.matched_trigger == "hej dell"
     assert res.command == "następny slajd"
 
 
@@ -24,20 +24,20 @@ def test_prefix_mode_ignores_normal_presentation_talk() -> None:
     gate = SpokenTriggerGate(TriggerConfig(mode="prefix"))
     assert gate.check("Następny slajd pokazuje wyniki kwartalne").triggered is False
     assert gate.check("Następny slajd").triggered is False
-    assert gate.check("Komputer").triggered is False
+    assert gate.check("Dell").triggered is False
 
 
 def test_single_word_trigger_works_inside_continuous_sentence() -> None:
     gate = SpokenTriggerGate(TriggerConfig(mode="prefix"))
-    res = gate.check("No dobra, i teraz komputer drugi slajd")
+    res = gate.check("No dobra, i teraz dell drugi slajd")
     assert res.triggered is True
-    assert res.matched_trigger == "komputer"
+    assert res.matched_trigger == "dell"
     assert res.command == "drugi slajd"
 
-    res_en = gate.check("Okay computer, przełącz na przeglądarkę")
-    assert res_en.triggered is True
-    assert res_en.matched_trigger == "computer"
-    assert res_en.command == "przełącz na przeglądarkę"
+    res_variant = gate.check("Okay del, przełącz na przeglądarkę")
+    assert res_variant.triggered is True
+    assert res_variant.matched_trigger == "del"
+    assert res_variant.command == "przełącz na przeglądarkę"
 
 
 def test_presentation_mode_allows_natural_cues_but_ignores_long_sentences() -> None:

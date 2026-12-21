@@ -100,10 +100,10 @@ def test_polish_narration_with_to_does_not_false_trigger() -> None:
 
 def test_punctuation_glued_triggers_and_word_slide_cues() -> None:
     gate_prefix = SpokenTriggerGate(TriggerConfig(mode="prefix"))
-    r1 = gate_prefix.check("No,komputer, dalej")
+    r1 = gate_prefix.check("No,dell, dalej")
     assert r1.triggered is True and r1.command == "dalej"
 
-    r2 = gate_prefix.check("Komputer-drugi slajd")
+    r2 = gate_prefix.check("Dell-drugi slajd")
     assert r2.triggered is True and r2.command == "drugi slajd"
 
     gate_pres = SpokenTriggerGate(TriggerConfig(mode="presentation"))

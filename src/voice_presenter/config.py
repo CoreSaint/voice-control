@@ -16,22 +16,19 @@ class GeneralConfig(BaseModel):
     dry_run: bool = False
     cooldown_seconds: float = 0.8
     notifications: bool = False
-    allow_type_text: bool = False
+    allow_type_text: bool = True
 
 
 class TriggerConfig(BaseModel):
     mode: Literal["prefix", "presentation", "wakeword"] = "prefix"
     prefixes: list[str] = Field(
         default_factory=lambda: [
-            "komputer",
-            "komputerze",
-            "komputery",
-            "computer",
-            "asystent",
-            "asystencie",
-            "hej komputer",
-            "hej asystent",
-            "presenter",
+            "dell",
+            "del",
+            "dellu",
+            "delu",
+            "hej dell",
+            "hej del",
         ]
     )
     presentation_cues: list[str] = Field(
@@ -74,10 +71,10 @@ class STTConfig(BaseModel):
     vad_filter: bool = False
     parakeet_quantization: str = "int8"
     initial_prompt: str = (
-        "Komputer, asystent, następny slajd, kolejny slajd, poprzedni slajd, "
-        "cofnij slajd, pierwszy slajd, drugi slajd, ostatni slajd, przełącz na przeglądarkę, "
-        "przełącz na prezentację, pełny ekran, wyjdź z prezentacji, powiększ, "
-        "pomniejsz, wycisz, głośniej, ciszej, pulpit."
+        "Dell, wpisz, napisz, zacznij dyktowanie, koniec dyktowania, następny slajd, "
+        "kolejny slajd, poprzedni slajd, cofnij slajd, pierwszy slajd, drugi slajd, "
+        "ostatni slajd, przełącz na przeglądarkę, przełącz na prezentację, pełny ekran, "
+        "wyjdź z prezentacji, powiększ, pomniejsz, wycisz, głośniej, ciszej, pulpit."
     )
     api_url: str = "http://127.0.0.1:8000/v1/audio/transcriptions"
     api_key: str = ""

@@ -105,6 +105,9 @@ def action_to_polish_phrase(actions: list[Action]) -> str:
         }
         return mapping.get(primary.audio_action or "", "Dźwięk")
 
+    if primary.type == "type_text":
+        return "Wpisano"
+
     if primary.type == "send_key" and primary.key:
         k = primary.key.lower()
         if k.startswith("ctrl+") and len(k) == 6 and k[-1].isdigit():
@@ -168,6 +171,14 @@ class AudioFeedback:
             return
         phrase = "Nie zrozumiałem" if mode == "voice" else ""
         self._enqueue(("skip", phrase))
+
+    def play_phrase(self, phrase: str) -> None:
+        """Play a custom Polish voice announcement (or ok chime in chime mode)."""
+        with self._lock:
+            mode = self.config.mode
+        if mode == "off":
+            return
+        self._enqueue(("ok", phrase if mode == "voice" else ""))
 
     def close(self) -> None:
         self._stop_event.set()

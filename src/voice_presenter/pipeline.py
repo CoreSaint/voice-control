@@ -18,6 +18,7 @@ from voice_presenter.audio import (
 from voice_presenter.config import AppConfig
 from voice_presenter.executor import ActionExecutor
 from voice_presenter.router import CommandRouter
+from voice_presenter.router.dictation import match_dictation_start, match_dictation_stop
 
 
 class VoicePresenterPipeline:
@@ -85,6 +86,7 @@ class VoicePresenterPipeline:
         capture = UtteranceCapture(self.config.audio)
 
         self.console.print("[bold green]Listening...[/bold green] Press Ctrl+C to stop.\n")
+        dictation_mode = False
 
         def _on_wake(score: float) -> None:
             self.console.print(f"[bold magenta]● Wake word detected[/bold magenta] (score={score:.2f})")
@@ -100,6 +102,19 @@ class VoicePresenterPipeline:
                 if not transcript:
                     continue
 
+                if dictation_mode:
+                    if match_dictation_stop(transcript, self.config.trigger.prefixes):
+                        dictation_mode = False
+                        self.feedback.play_phrase("Koniec dyktowania")
+                        self.console.print("[bold magenta]■ Dictation stopped[/bold magenta]")
+                        continue
+                    if self.config.general.dry_run:
+                        self.console.print(f"[cyan]DRY-RUN DICTATE:[/cyan] {transcript}")
+                    else:
+                        self.adapter.type_text(transcript + " ")
+                        self.console.print(f"[green]DICTATED:[/green] {transcript}")
+                    continue
+
                 if wake_detector is not None:
                     command_text = transcript
                     matched_label = f"wakeword:{self.config.trigger.wakeword_model}"
@@ -111,6 +126,15 @@ class VoicePresenterPipeline:
                         continue
                     command_text = trig.command
                     matched_label = trig.matched_trigger
+
+                if match_dictation_start(command_text):
+                    dictation_mode = True
+                    self.feedback.play_phrase("Dyktowanie włączone")
+                    self.console.print(
+                        "[bold magenta]● Dictation mode ON[/bold magenta] "
+                        "(say 'koniec dyktowania' to stop)"
+                    )
+                    continue
 
                 self.console.print(
                     f"[bold yellow]▶ Command[/bold yellow] [{matched_label}]: {command_text}"

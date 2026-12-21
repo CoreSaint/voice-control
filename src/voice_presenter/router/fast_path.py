@@ -91,6 +91,22 @@ def match_fast_path(command: str) -> RouteDecision | None:
     if not cleaned:
         return None
 
+    # 0. One-shot dictation ("wpisz ...", "napisz ...", "dyktuj ...", "type ...")
+    # Checked BEFORE compound/window-keyword guards so dictated text can contain any words.
+    from voice_presenter.router.dictation import extract_one_shot_dictation
+
+    dictated = extract_one_shot_dictation(command)
+    if dictated:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason="One-shot dictation",
+            actions=[Action(type="type_text", text=dictated)],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
     # Never steal English negated phrases like "no next slide"
     if cleaned.startswith(("no ", "don t ", "dont ", "nie ")):
         return None
