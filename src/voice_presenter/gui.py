@@ -39,36 +39,64 @@ MODE_LABELS: dict[str, Literal["presentation", "prefix"]] = {
 }
 
 
-def _ensure_ollama_running(base_url: str) -> tuple[bool, str]:
-    """If pointing at local Ollama (:11434) and it's not running, start it silently."""
+def _ensure_llm_running(
+    base_url: str, model_name: str
+) -> tuple[bool, str, subprocess.Popen[bytes] | None]:
+    """Ensure the configured local LLM server (Ollama :11434 or llama-server :18766) is running."""
     models_url = f"{base_url.rstrip('/')}/models"
     try:
         r = httpx.get(models_url, timeout=1.5)
         if r.status_code == 200:
-            return True, "Połączono z lokalnym modelem AI"
+            return True, f"AI gotowe ({model_name})", None
     except httpx.HTTPError:
         pass
 
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    spawned: subprocess.Popen[bytes] | None = None
+
+    # 1. Windows / standard Ollama (:11434)
     if "11434" in base_url and shutil.which("ollama"):
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            subprocess.Popen(
+            spawned = subprocess.Popen(
                 ["ollama", "serve"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=creationflags,
             )
-            for _ in range(15):
-                time.sleep(0.5)
-                try:
-                    if httpx.get(models_url, timeout=1.0).status_code == 200:
-                        return True, "Uruchomiono lokalny serwer Ollama"
-                except httpx.HTTPError:
-                    continue
         except OSError:
-            pass
+            spawned = None
 
-    return False, "Brak połączenia z LLM — działają szybkie komendy slajdów"
+    # 2. Local llama-server helper script (:18766 on Linux dev laptop)
+    elif "18766" in base_url and not sys.platform.startswith("win"):
+        script = Path(__file__).resolve().parents[2] / "scripts" / "serve-local.sh"
+        if script.is_file():
+            arg = "gemma"
+            if "ministral" in model_name.lower():
+                arg = "ministral"
+            elif "bielik" in model_name.lower():
+                arg = "bielik"
+            try:
+                spawned = subprocess.Popen(
+                    [str(script), arg],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            except OSError:
+                spawned = None
+
+    if spawned is not None:
+        for _ in range(30):
+            if spawned.poll() is not None:
+                break
+            time.sleep(0.5)
+            try:
+                if httpx.get(models_url, timeout=1.0).status_code == 200:
+                    return True, f"AI uruchomione ({model_name})", spawned
+            except httpx.HTTPError:
+                continue
+
+    return False, "Brak połączenia z LLM — działają szybkie komendy slajdów", spawned
 
 
 def _ensure_linux_display() -> None:
@@ -99,6 +127,7 @@ class PresenterGUI:
         self._paused_event = threading.Event()
         self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
         self._worker: threading.Thread | None = None
+        self._managed_llm_proc: subprocess.Popen[bytes] | None = None
         self._lock = threading.Lock()
 
         self.root = tk.Tk()
@@ -291,8 +320,13 @@ class PresenterGUI:
 
     def _worker_loop(self) -> None:
         try:
-            self._ui_queue.put(("status", ("● Łączenie z AI…", "#fbbf24")))
-            ok_llm, llm_msg = _ensure_ollama_running(self.cfg.router.llm_base_url)
+            self._ui_queue.put(("status", ("● Uruchamianie AI…", "#fbbf24")))
+            ok_llm, llm_msg, spawned = _ensure_llm_running(
+                self.cfg.router.llm_base_url, self.cfg.router.llm_model
+            )
+            # Only stop a llama-server we spawned ourselves (leave Ollama resident for reuse)
+            if spawned is not None and "18766" in self.cfg.router.llm_base_url:
+                self._managed_llm_proc = spawned
             self._ui_queue.put(("llm_status", (llm_msg, "#22c55e" if ok_llm else "#f59e0b")))
 
             adapter = get_os_adapter()
@@ -409,6 +443,12 @@ class PresenterGUI:
 
     def _on_close(self) -> None:
         self._stop_event.set()
+        proc = self._managed_llm_proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
         self.root.destroy()
 
     def run(self) -> None:
