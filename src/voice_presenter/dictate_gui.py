@@ -58,6 +58,9 @@ class DictationGUI:
     def __init__(self, config_path: Path | None = None) -> None:
         _ensure_linux_display()
         self.cfg: AppConfig = load_config(config_path)
+        # Dictation is explicitly toggled ON/OFF with Start or F9, so keep threshold sensitive
+        self.cfg.audio.vad_rms_threshold = min(self.cfg.audio.vad_rms_threshold, 0.020)
+        self.cfg.audio.adaptive_vad = False
 
         self._stop_event = threading.Event()
         self._listening_event = threading.Event()  # Starts paused; click button or press F9 to dictate
@@ -329,6 +332,7 @@ class DictationGUI:
                 activebackground="#15803d",
             )
             self.status_lbl.configure(text="⏸ Gotowy (wyłączony)", fg="#9ca3af")
+            logger.info("DICTATE_STOP")
             self._feedback.play_skip()
         else:
             self._listening_event.set()
@@ -338,6 +342,7 @@ class DictationGUI:
                 activebackground="#b91c1c",
             )
             self.status_lbl.configure(text="● Dyktowanie…", fg="#ef4444")
+            logger.info("DICTATE_START | mode=%s | thresh=%.3f", self._output_mode, self.cfg.audio.vad_rms_threshold)
             self._feedback.play_phrase("")
 
     def _on_thresh_change(self, val: str) -> None:
@@ -420,9 +425,13 @@ class DictationGUI:
                         if text:
                             with self._lock:
                                 mode = self._output_mode
+                            logger.info("DICTATE_TEXT | stt=%.0fms | mode=%s | text=%r", ms, mode, text)
                             if mode in {"type", "both"}:
                                 adapter.type_text(text + " ")
                             self._ui_queue.put(("text", (text, mode, ms)))
+                        else:
+                            peak = float(audio.max()) if len(audio) else 0.0
+                            logger.info("DICTATE_EMPTY | stt=%.0fms | clip=%.2fs | peak=%.3f", ms, len(audio) / 16000.0, peak)
                         if self._listening_event.is_set():
                             self._ui_queue.put(("status", ("● Dyktowanie…", "#ef4444")))
                 except Exception as exc:  # noqa: BLE001
