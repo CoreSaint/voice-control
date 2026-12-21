@@ -211,6 +211,14 @@ def test_fast_path_new_and_save_document() -> None:
     assert sa2 is not None and sa2.actions[0].word_command == "save_as"
     assert sa2.actions[0].filename == "Notatka 1"
 
+    sa3 = match_fast_path("Proszę zapisz jako Raport grudzień")
+    assert sa3 is not None and sa3.actions[0].word_command == "save_as"
+    assert sa3.actions[0].filename == "Raport grudzień"
+
+    # Bare app nouns followed by other words must NOT be hijacked as launch_app
+    assert match_fast_path("word zapisz plik") is None
+    assert match_fast_path("internet nie działa") is None
+
     cns = match_fast_path("zamknij dokument bez zapisywania")
     assert cns is not None and cns.actions[0].word_command == "close_no_save"
 

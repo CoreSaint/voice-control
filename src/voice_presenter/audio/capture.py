@@ -149,7 +149,7 @@ class UtteranceCapture:
         on_level: Callable[[float, float], None] | None = None,
     ) -> Iterator[np.ndarray]:
         """Yield 16 kHz float32 speech segments while capturing asynchronously."""
-        utterance_q: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
+        utterance_q: queue.Queue[np.ndarray] = queue.Queue(maxsize=8)
         error_holder: list[BaseException] = []
         local_stop = threading.Event()
 
@@ -195,18 +195,20 @@ class UtteranceCapture:
                         except queue.Empty:
                             continue
 
+                        frame = resample_to_16k(raw_frame, actual_rate, self.frame_samples)
+                        rms = self._rms(frame)
+
                         if is_paused and is_paused():
                             if in_speech:
                                 recording = []
                                 in_speech = False
                                 silent_frames = 0
                                 speech_frames = 0
+                            pre_roll.clear()
                             if on_level:
-                                on_level(0.0, self.effective_threshold())
+                                on_level(rms, self.effective_threshold())
                             continue
 
-                        frame = resample_to_16k(raw_frame, actual_rate, self.frame_samples)
-                        rms = self._rms(frame)
                         rms_window.append(rms)
 
                         # Quick ~0.5s startup ambient calibration (15th percentile avoids speech spikes)
@@ -299,4 +301,4 @@ class UtteranceCapture:
                     continue
         finally:
             local_stop.set()
-            thread.join(timeout=1.0)
+            thread.join(timeout=2.5)

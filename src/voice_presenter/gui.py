@@ -34,7 +34,7 @@ from voice_presenter.audio import (
     build_stt_backend,
     list_input_devices,
 )
-from voice_presenter.audio.capture import resample_to_16k, resolve_device
+from voice_presenter.audio.capture import TARGET_SAMPLE_RATE, resample_to_16k, resolve_device
 from voice_presenter.config import AppConfig, load_config
 from voice_presenter.executor import ActionExecutor
 from voice_presenter.router import CommandRouter
@@ -550,6 +550,8 @@ class PresenterGUI:
         ).pack(fill="x")
 
     def _toggle_pause(self) -> None:
+        if self._enrolling:
+            return
         if self._paused_event.is_set():
             self._paused_event.clear()
             self.toggle_btn.configure(text="⏸  Wstrzymaj nasłuchiwanie", bg="#2563eb")
@@ -787,7 +789,7 @@ class PresenterGUI:
                         if spk_enabled and self._speaker.is_enrolled:
                             t_spk = time.perf_counter()
                             is_owner, spk_score = self._speaker.verify(
-                                audio, sample_rate=self.cfg.audio.sample_rate
+                                audio, sample_rate=TARGET_SAMPLE_RATE
                             )
                             spk_ms = (time.perf_counter() - t_spk) * 1000.0
                             if not is_owner:
@@ -813,7 +815,7 @@ class PresenterGUI:
 
                         self._ui_queue.put(("status", ("● Rozpoznawanie…", "#38bdf8")))
                         t_stt = time.perf_counter()
-                        transcript = stt.transcribe(audio, sample_rate=self.cfg.audio.sample_rate)
+                        transcript = stt.transcribe(audio, sample_rate=TARGET_SAMPLE_RATE)
                         stt_ms = (time.perf_counter() - t_stt) * 1000.0
                         if not transcript:
                             peak = float(audio.max()) if len(audio) else 0.0
@@ -982,48 +984,51 @@ class PresenterGUI:
                 stt.close()
 
     def _drain_ui_queue(self) -> None:
-        # Update live mic bar from latest slot (never backs up during window drags)
-        rms, eff_thresh = self._latest_level
-        width = max(1, self.meter_canvas.winfo_width())
-        scale_max = max(0.15, eff_thresh * 2.0)
-        ratio = min(1.0, rms / scale_max)
-        thresh_x = int(width * min(1.0, eff_thresh / scale_max))
-        bar_color = "#22c55e" if rms >= eff_thresh else "#64748b"
-        self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 14)
-        self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
-        self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 14)
-        self.thresh_val_lbl.configure(text=f"{eff_thresh:.3f}")
+        try:
+            # Update live mic bar from latest slot (never backs up during window drags)
+            rms, eff_thresh = self._latest_level
+            width = max(1, self.meter_canvas.winfo_width())
+            scale_max = max(0.15, eff_thresh * 2.0)
+            ratio = min(1.0, rms / scale_max)
+            thresh_x = int(width * min(1.0, eff_thresh / scale_max))
+            bar_color = "#22c55e" if rms >= eff_thresh else "#64748b"
+            self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 14)
+            self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
+            self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 14)
+            self.thresh_val_lbl.configure(text=f"{eff_thresh:.3f}")
 
-        while True:
-            try:
-                kind, payload = self._ui_queue.get_nowait()
-            except queue.Empty:
-                break
+            while True:
+                try:
+                    kind, payload = self._ui_queue.get_nowait()
+                except queue.Empty:
+                    break
 
-            if kind == "status":
-                text, color = payload  # type: ignore[misc]
-                self.status_lbl.configure(text=text, fg=color)
-            elif kind == "llm_status":
-                text, color = payload  # type: ignore[misc]
-                self.llm_status_lbl.configure(text=text, fg=color)
-            elif kind == "heard":
-                self.heard_lbl.configure(text=f'Usłyszano: "{payload}"')
-            elif kind == "action":
-                text, color = payload  # type: ignore[misc]
-                self.action_lbl.configure(text=f"Akcja: {text}", fg=color)
-            elif kind == "dictation":
-                self.dictation_var.set(bool(payload))
-            elif kind == "enroll_done":
-                ok = bool(payload)
-                self.enroll_btn.configure(
-                    state="normal",
-                    text="🎙 Nagraj głos ponownie" if self._speaker.is_enrolled else "🎙 Nagraj mój głos",
-                )
-                if ok:
-                    self.speaker_var.set(True)
-
-        if not self._stop_event.is_set():
-            self.root.after(60, self._drain_ui_queue)
+                if kind == "status":
+                    text, color = payload  # type: ignore[misc]
+                    self.status_lbl.configure(text=text, fg=color)
+                elif kind == "llm_status":
+                    text, color = payload  # type: ignore[misc]
+                    self.llm_status_lbl.configure(text=text, fg=color)
+                elif kind == "heard":
+                    self.heard_lbl.configure(text=f'Usłyszano: "{payload}"')
+                elif kind == "action":
+                    text, color = payload  # type: ignore[misc]
+                    self.action_lbl.configure(text=f"Akcja: {text}", fg=color)
+                elif kind == "dictation":
+                    self.dictation_var.set(bool(payload))
+                elif kind == "enroll_done":
+                    ok = bool(payload)
+                    self.enroll_btn.configure(
+                        state="normal",
+                        text="🎙 Nagraj głos ponownie" if self._speaker.is_enrolled else "🎙 Nagraj mój głos",
+                    )
+                    if ok:
+                        self.speaker_var.set(True)
+        except Exception:
+            logger.exception("Error in PresenterGUI UI loop")
+        finally:
+            if not self._stop_event.is_set():
+                self.root.after(60, self._drain_ui_queue)
 
     def _on_close(self) -> None:
         self._stop_event.set()

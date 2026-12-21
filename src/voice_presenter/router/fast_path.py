@@ -134,11 +134,12 @@ APP_ALIASES: dict[str, str] = {
 
 # Sorted longest-first so "microsoft word" / "eksplorator plikow" match before shorter aliases
 _APP_ALIAS_PATTERN = "|".join(re.escape(k) for k in sorted(APP_ALIASES, key=len, reverse=True))
-LAUNCH_APP_RE = re.compile(
-    rf"^(?:(?:otworz|otworzyc|uruchom|uruchomic|wlacz|wlaczyc|odpal|odpalic|pokaz|pokazac|"
+LAUNCH_APP_WITH_VERB_RE = re.compile(
+    rf"^(?:otworz|otworzyc|uruchom|uruchomic|wlacz|wlaczyc|odpal|odpalic|pokaz|pokazac|"
     rf"przelacz na|przelaczyc na|przejdz na|przejdz do|open|start|launch|show|switch to)"
-    rf"(?:\s+(?:program|aplikacje|okno|mi))?\s+)?({_APP_ALIAS_PATTERN})(?:\b|$)"
+    rf"(?:\s+(?:program|aplikacje|okno|mi))?\s+({_APP_ALIAS_PATTERN})(?:\b|$)"
 )
+BARE_APP_RE = re.compile(rf"^({_APP_ALIAS_PATTERN})$")
 
 
 def _parse_number(token: str) -> int | None:
@@ -189,24 +190,47 @@ def match_fast_path(command: str) -> RouteDecision | None:
         return None
 
     # 0b. Word document lifecycle (new, save, save as <name>, close, close without saving, quit Word)
-    m_save_as = re.match(
-        r"^(?:(?:prosze|poprosze|teraz|dobra|okej|ok|czy mozesz|mozesz|moglbys)\s+)*"
-        r"(?:zapisz(?:\s+(?:ten\s+)?(?:dokument|plik))?\s+jako|save(?:\s+(?:this\s+)?(?:document|file))?\s+as)\s+(.+)$",
-        command.strip(),
-        flags=re.IGNORECASE,
-    )
-    if m_save_as:
-        raw_name = m_save_as.group(1).strip().rstrip(" .!?,;:")
-        if raw_name:
-            return RouteDecision(
-                should_execute=True,
-                confidence=0.98,
-                reason=f"Save Word document as {raw_name!r}",
-                actions=[Action(type="word_doc", word_command="save_as", filename=raw_name)],
-                source="fast_path",
-                latency_ms=round((time.perf_counter() - t0) * 1000, 2),
-                raw_command=command,
-            )
+    _save_as_matches = list(re.finditer(r"[^\W_]+", command.strip()))
+    _save_as_norm = [normalize_text(m.group(0)) for m in _save_as_matches]
+    _save_as_idx = 0
+    while _save_as_idx < len(_save_as_norm) and _save_as_norm[_save_as_idx] in {
+        "prosze", "poprosze", "teraz", "dobra", "okej", "ok", "czy", "mozesz", "moglbys", "wez"
+    }:
+        _save_as_idx += 1
+    _save_as_rest = _save_as_norm[_save_as_idx:]
+    _save_as_filename: str | None = None
+    for _pat in (
+        ("zapisz", "ten", "dokument", "jako"),
+        ("zapisz", "ten", "plik", "jako"),
+        ("zapisz", "dokument", "jako"),
+        ("zapisz", "plik", "jako"),
+        ("zapisac", "dokument", "jako"),
+        ("zapisac", "plik", "jako"),
+        ("zapisz", "jako"),
+        ("zapisac", "jako"),
+        ("save", "this", "document", "as"),
+        ("save", "this", "file", "as"),
+        ("save", "document", "as"),
+        ("save", "file", "as"),
+        ("save", "as"),
+    ):
+        plen = len(_pat)
+        if len(_save_as_rest) > plen and tuple(_save_as_rest[:plen]) == _pat:
+            end_pos = _save_as_matches[_save_as_idx + plen - 1].end()
+            cand = command.strip()[end_pos:].strip(" .!?,;:-–—")
+            if cand:
+                _save_as_filename = cand
+            break
+    if _save_as_filename:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason=f"Save Word document as {_save_as_filename!r}",
+            actions=[Action(type="word_doc", word_command="save_as", filename=_save_as_filename)],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
 
     if re.match(
         r"^(?:(?:otworz|otworzyc|utworz|utworzyc|stworz|stworzyc|zrob|zrobic|zaloz|nowy|pusty)\s+)*"
@@ -299,8 +323,8 @@ def match_fast_path(command: str) -> RouteDecision | None:
             raw_command=command,
         )
 
-    # 0c. Deterministic allowlisted app open / focus ("otwórz Excela", "otwórz Excela, zobaczmy...")
-    m_app = LAUNCH_APP_RE.match(cleaned)
+    # 0c. Deterministic allowlisted app open / focus ("otwórz Excela, ...", or bare exact "kalkulator")
+    m_app = LAUNCH_APP_WITH_VERB_RE.match(cleaned) or BARE_APP_RE.fullmatch(cleaned)
     if m_app:
         target_name = m_app.group(1).strip()
         if canonical_app := APP_ALIASES.get(target_name):

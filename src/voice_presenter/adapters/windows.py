@@ -188,6 +188,21 @@ def _build_win32_sendinput_types() -> Any:
     return INPUT, KEYBDINPUT, _INPUTunion
 
 
+def _windows_desktop_dir():
+    """Resolve the user's real Desktop directory (handles OneDrive-redirected Desktops)."""
+    from pathlib import Path
+
+    try:
+        from win32com.shell import shell, shellcon  # type: ignore[import-not-found]
+
+        p = shell.SHGetFolderPath(0, shellcon.CSIDL_DESKTOPDIRECTORY, None, 0)
+        if p:
+            return Path(p)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("SHGetFolderPath desktop lookup failed: %s", exc)
+    return Path.home() / "Desktop"
+
+
 class WindowsOSAdapter(OSAdapter):
     """Native Windows desktop controller using Win32 APIs, pycaw, and optional PowerPoint COM."""
 
@@ -559,12 +574,13 @@ class WindowsOSAdapter(OSAdapter):
                     else:
                         # Ask user via Word's native prompt instead of silently discarding work
                         word.Activate()
-                        word.Quit(-2)  # wdPromptToSaveChanges = -2
+                        try:
+                            word.Quit(-2)  # wdPromptToSaveChanges = -2
+                        except Exception as exc:  # noqa: BLE001 — user clicked Cancel in Save dialog
+                            logger.debug("Word Quit(-2) cancelled: %s", exc)
                     return
 
                 if word.Documents.Count == 0:
-                    if command in {"save", "save_as"}:
-                        return
                     return
 
                 doc = word.ActiveDocument
@@ -584,7 +600,7 @@ class WindowsOSAdapter(OSAdapter):
                         return
                     if not clean.lower().endswith(".docx"):
                         clean = f"{clean}.docx"
-                    desktop = Path.home() / "Desktop"
+                    desktop = _windows_desktop_dir()
                     target = desktop if desktop.is_dir() else Path.home()
                     doc.SaveAs2(str(target / clean))
                     return
@@ -598,7 +614,10 @@ class WindowsOSAdapter(OSAdapter):
                         doc.Close(0)
                     else:
                         word.Activate()
-                        doc.Close(-2)  # wdPromptToSaveChanges = -2
+                        try:
+                            doc.Close(-2)  # wdPromptToSaveChanges = -2
+                        except Exception as exc:  # noqa: BLE001 — user clicked Cancel in Save dialog
+                            logger.debug("Word Close(-2) cancelled: %s", exc)
                     return
         except Exception as exc:  # noqa: BLE001 — fall back to keystrokes if Word COM unavailable
             logger.debug("Word COM inactive/failed (%s); falling back to keystrokes", exc)

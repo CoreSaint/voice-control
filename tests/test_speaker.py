@@ -52,3 +52,9 @@ def test_speaker_verifier_enroll_save_reload_and_verify(tmp_path: Path) -> None:
 
     ok_other, s_other = reloaded.verify(-np.ones(16000, dtype=np.float32))
     assert ok_other is False and s_other < 0.01
+
+    # Pure silence enrollment must be rejected so muted mic can't overwrite voiceprint
+    import pytest
+
+    with pytest.raises(ValueError, match="zbyt ciche"):
+        reloaded.enroll_samples([np.zeros(16000, dtype=np.float32)])

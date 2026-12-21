@@ -163,11 +163,20 @@ class OSAdapter(ABC):
             raise ValueError(f"Application {app!r} is not in the allowlist.")
         match_tokens, win_targets, linux_cmds = spec
 
-        # 1. If already open, bring existing window to front instead of spawning duplicates
+        # 1. If already open, bring existing window to front (process name first, then title)
+        browser_apps = {"chrome", "msedge", "firefox", "brave", "opera", "chromium"}
         try:
-            for w in self.list_windows():
-                hay = f"{w.app} {w.title}".lower()
-                if any(tok in hay for tok in match_tokens):
+            wins = self.list_windows()
+            for w in wins:
+                if any(tok in w.app.lower() for tok in match_tokens):
+                    self.focus_window(w.id)
+                    return
+            for w in wins:
+                if app.lower() not in {"chrome", "edge", "browser"} and any(
+                    b in w.app.lower() for b in browser_apps
+                ):
+                    continue
+                if any(tok in w.title.lower() for tok in match_tokens):
                     self.focus_window(w.id)
                     return
         except Exception as exc:  # noqa: BLE001 — fall through to launch if window list fails

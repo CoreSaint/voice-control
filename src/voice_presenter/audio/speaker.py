@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -146,6 +147,7 @@ class SpeakerVerifier:
         self.repo_id = repo_id
         self.filename = filename
         self._session = None
+        self._session_lock = threading.Lock()
         self._input_name: str = "feats"
         self._profile: np.ndarray | None = None
         self._load_profile_if_exists()
@@ -157,18 +159,21 @@ class SpeakerVerifier:
     def _ensure_session(self) -> None:
         if self._session is not None:
             return
-        import onnxruntime as ort
-        from huggingface_hub import hf_hub_download
+        with self._session_lock:
+            if self._session is not None:
+                return
+            import onnxruntime as ort
+            from huggingface_hub import hf_hub_download
 
-        model_path = hf_hub_download(self.repo_id, self.filename)
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 2
-        opts.inter_op_num_threads = 1
-        self._session = ort.InferenceSession(
-            model_path, sess_options=opts, providers=["CPUExecutionProvider"]
-        )
-        self._input_name = self._session.get_inputs()[0].name
-        logger.info("Loaded WeSpeaker ONNX model from %s", model_path)
+            model_path = hf_hub_download(self.repo_id, self.filename)
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 2
+            opts.inter_op_num_threads = 1
+            self._session = ort.InferenceSession(
+                model_path, sess_options=opts, providers=["CPUExecutionProvider"]
+            )
+            self._input_name = self._session.get_inputs()[0].name
+            logger.info("Loaded WeSpeaker ONNX model from %s", model_path)
 
     def _load_profile_if_exists(self) -> None:
         if self.profile_path.is_file():
@@ -195,7 +200,12 @@ class SpeakerVerifier:
         """Compute and save the average L2-normalized voiceprint from 1+ spoken samples."""
         if not clips:
             raise ValueError("At least one audio sample is required for voice enrollment.")
-        embs = [self.embed(c, sample_rate=sample_rate) for c in clips]
+        usable = [c for c in clips if float(np.sqrt(np.mean(np.square(c, dtype=np.float32)))) >= 0.003]
+        if not usable:
+            raise ValueError(
+                "Nagrane próbki są zbyt ciche (brak głosu z mikrofonu). Sprawdź mikrofon i spróbuj ponownie."
+            )
+        embs = [self.embed(c, sample_rate=sample_rate) for c in usable]
         avg = np.mean(np.stack(embs, axis=0), axis=0).astype(np.float32)
         norm = float(np.linalg.norm(avg))
         profile = avg / norm if norm > 1e-6 else avg

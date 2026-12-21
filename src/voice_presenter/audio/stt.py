@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 import logging
 import wave
@@ -51,8 +52,8 @@ class FasterWhisperSTT(STTBackend):
             ) from exc
 
         self._whisper_cls = WhisperModel
-        device = config.device
-        compute_type = config.compute_type
+        device = (config.device or "auto").strip() or "auto"
+        compute_type = (config.compute_type or "auto").strip() or "auto"
         if device == "auto":
             device = self._detect_device()
         if compute_type == "auto":
@@ -137,6 +138,10 @@ class FasterWhisperSTT(STTBackend):
         )
         return " ".join(seg.text.strip() for seg in segments).strip()
 
+    def close(self) -> None:
+        self._model = None
+        gc.collect()
+
 
 class ParakeetSTT(STTBackend):
     """NVIDIA Parakeet TDT 0.6B v3 via onnx-asr (25 EU languages incl. Polish, fast on CPU/Windows)."""
@@ -164,6 +169,10 @@ class ParakeetSTT(STTBackend):
         if isinstance(result, str):
             return result.strip()
         return str(result).strip()
+
+    def close(self) -> None:
+        self._model = None
+        gc.collect()
 
 
 class OpenAIWhisperSTT(STTBackend):

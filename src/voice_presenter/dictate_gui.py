@@ -24,6 +24,7 @@ from voice_presenter.audio import (
     build_stt_backend,
     list_input_devices,
 )
+from voice_presenter.audio.capture import TARGET_SAMPLE_RATE
 from voice_presenter.config import AppConfig, FeedbackConfig, load_config
 from voice_presenter.gui import _ensure_linux_display, _setup_gui_logging
 
@@ -45,11 +46,18 @@ ENGINE_OPTIONS: dict[str, tuple[Literal["parakeet", "faster_whisper"], str]] = {
 VK_F9 = 0x78
 
 
-def copy_to_clipboard(root: tk.Tk, text: str) -> None:
-    """Copy Unicode text cleanly to the OS clipboard via tkinter."""
-    root.clipboard_clear()
-    root.clipboard_append(text)
-    root.update_idletasks()
+def copy_to_clipboard(root: tk.Tk, text: str) -> bool:
+    """Copy Unicode text cleanly to the OS clipboard via tkinter (retries on Windows lock)."""
+    for _ in range(3):
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(text)
+            root.update_idletasks()
+            return True
+        except tk.TclError:
+            time.sleep(0.05)
+    logger.warning("Clipboard busy; could not copy dictated text")
+    return False
 
 
 class DictationGUI:
@@ -61,12 +69,15 @@ class DictationGUI:
         # Dictation is explicitly toggled ON/OFF with Start or F9, so keep threshold sensitive
         self.cfg.audio.vad_rms_threshold = min(self.cfg.audio.vad_rms_threshold, 0.020)
         self.cfg.audio.adaptive_vad = False
+        self.cfg.audio.max_speech_s = max(self.cfg.audio.max_speech_s, 12.0)
 
         self._stop_event = threading.Event()
         self._listening_event = threading.Event()  # Starts paused; click button or press F9 to dictate
         self._restart_capture_event = threading.Event()
         self._reload_stt_event = threading.Event()
         self._ready = False
+        self._worker: threading.Thread | None = None
+        self._active_engine_label: str = next(iter(ENGINE_OPTIONS))
         self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
         self._latest_level: tuple[float, float] = (0.0, self.cfg.audio.vad_rms_threshold)
         self._feedback = AudioFeedback(FeedbackConfig(mode="chime", volume=0.45))
@@ -232,6 +243,7 @@ class DictationGUI:
                 default_eng = lbl
                 break
         self.engine_var = tk.StringVar(value=default_eng)
+        self._active_engine_label = default_eng
         eng_combo = ttk.Combobox(
             opts_card,
             textvariable=self.engine_var,
@@ -377,7 +389,16 @@ class DictationGUI:
             self.info_lbl.configure(text="✓ Skopiowano cały tekst do schowka (Ctrl+V aby wkleić).", fg="#22c55e")
 
     def _start_worker(self) -> None:
-        threading.Thread(target=self._worker_loop, name="vd-worker", daemon=True).start()
+        # Clear any stale F9 latch bit on Windows before polling
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.user32.GetAsyncKeyState(VK_F9)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Initial F9 state clear failed: %s", exc)
+        self._worker = threading.Thread(target=self._worker_loop, name="vd-worker", daemon=True)
+        self._worker.start()
 
     def _worker_loop(self) -> None:
         adapter = get_os_adapter()
@@ -386,15 +407,30 @@ class DictationGUI:
             while not self._stop_event.is_set():
                 if stt is None or self._reload_stt_event.is_set():
                     self._reload_stt_event.clear()
-                    if stt is not None:
-                        stt.close()
-                        stt = None
                     with self._lock:
                         stt_cfg = self.cfg.stt.model_copy()
                         lang = self.cfg.general.language
+                        requested_label = self.engine_var.get()
                     self._ready = False
                     self._ui_queue.put(("status", (f"● Ładowanie {stt_cfg.backend}…", "#fbbf24")))
-                    stt = build_stt_backend(stt_cfg, language=lang)
+                    try:
+                        new_stt = build_stt_backend(stt_cfg, language=lang)
+                    except Exception as exc:
+                        logger.exception("Failed to load STT backend %s/%s", stt_cfg.backend, stt_cfg.model)
+                        self._ui_queue.put(("revert_engine", self._active_engine_label))
+                        self._ui_queue.put(("info", (f"Błąd ładowania modelu: {exc}", "#ef4444")))
+                        if stt is None:
+                            self._ui_queue.put(("status", ("✖ Błąd ładowania modelu", "#ef4444")))
+                            time.sleep(2.0)
+                            continue
+                    else:
+                        if stt is not None:
+                            stt.close()
+                        stt = new_stt
+                        self._active_engine_label = requested_label
+                        self._ui_queue.put(
+                            ("info", (f"✓ Model gotowy: {requested_label}", "#22c55e"))
+                        )
                     self._ready = True
                     if self._listening_event.is_set():
                         self._ui_queue.put(("status", ("● Dyktowanie…", "#ef4444")))
@@ -420,18 +456,23 @@ class DictationGUI:
                             break
                         self._ui_queue.put(("status", ("● Rozpoznawanie…", "#38bdf8")))
                         t0 = time.perf_counter()
-                        text = stt.transcribe(audio, sample_rate=self.cfg.audio.sample_rate)
+                        text = stt.transcribe(audio, sample_rate=TARGET_SAMPLE_RATE)
                         ms = (time.perf_counter() - t0) * 1000.0
+                        if self._stop_event.is_set() or not self._listening_event.is_set():
+                            break
                         if text:
                             with self._lock:
                                 mode = self._output_mode
                             logger.info("DICTATE_TEXT | stt=%.0fms | mode=%s | text=%r", ms, mode, text)
-                            if mode in {"type", "both"}:
-                                adapter.type_text(text + " ")
-                            self._ui_queue.put(("text", (text, mode, ms)))
+                            self._ui_queue.put(("text", (text, mode, ms, adapter)))
                         else:
                             peak = float(audio.max()) if len(audio) else 0.0
-                            logger.info("DICTATE_EMPTY | stt=%.0fms | clip=%.2fs | peak=%.3f", ms, len(audio) / 16000.0, peak)
+                            logger.info(
+                                "DICTATE_EMPTY | stt=%.0fms | clip=%.2fs | peak=%.3f",
+                                ms,
+                                len(audio) / float(TARGET_SAMPLE_RATE),
+                                peak,
+                            )
                         if self._listening_event.is_set():
                             self._ui_queue.put(("status", ("● Dyktowanie…", "#ef4444")))
                 except Exception as exc:  # noqa: BLE001
@@ -449,7 +490,7 @@ class DictationGUI:
                 stt.close()
 
     def _poll_global_hotkey(self) -> None:
-        """Poll global F9 hotkey on Windows so user can toggle dictation while Word is focused."""
+        """Poll global F9 hotkey on Windows (checks both live-down and latched-press bits)."""
         if sys.platform != "win32":
             return
         try:
@@ -457,57 +498,75 @@ class DictationGUI:
 
             state = ctypes.windll.user32.GetAsyncKeyState(VK_F9)
             is_down = bool(state & 0x8000)
-            if is_down and not self._f9_was_down:
+            was_pressed = bool(state & 0x0001)
+            if (is_down and not self._f9_was_down) or (was_pressed and not self._f9_was_down):
                 self._toggle_listening()
             self._f9_was_down = is_down
         except Exception as exc:  # noqa: BLE001
             logger.debug("F9 hotkey poll failed: %s", exc)
 
     def _drain_ui_queue(self) -> None:
-        self._poll_global_hotkey()
+        try:
+            self._poll_global_hotkey()
 
-        rms, eff = self._latest_level
-        width = max(1, self.meter_canvas.winfo_width())
-        scale_max = max(0.15, eff * 2.0)
-        ratio = min(1.0, rms / scale_max)
-        thresh_x = int(width * min(1.0, eff / scale_max))
-        bar_color = "#22c55e" if rms >= eff else "#64748b"
-        self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 12)
-        self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
-        self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 12)
-        self.thresh_lbl.configure(text=f"Próg: {eff:.3f}")
+            rms, eff = self._latest_level
+            width = max(1, self.meter_canvas.winfo_width())
+            scale_max = max(0.15, eff * 2.0)
+            ratio = min(1.0, rms / scale_max)
+            thresh_x = int(width * min(1.0, eff / scale_max))
+            bar_color = "#22c55e" if rms >= eff else "#64748b"
+            self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 12)
+            self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
+            self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 12)
+            self.thresh_lbl.configure(text=f"Próg: {eff:.3f}")
 
-        while True:
-            try:
-                kind, payload = self._ui_queue.get_nowait()
-            except queue.Empty:
-                break
-            if kind == "status":
-                txt, col = payload  # type: ignore[misc]
-                self.status_lbl.configure(text=txt, fg=col)
-            elif kind == "info":
-                txt, col = payload  # type: ignore[misc]
-                self.info_lbl.configure(text=txt, fg=col)
-            elif kind == "text":
-                text, mode, ms = payload  # type: ignore[misc]
-                self.transcript_box.insert("end", text + " ")
-                self.transcript_box.see("end")
-                if mode in {"clipboard", "both"}:
-                    copy_to_clipboard(self.root, text)
-                mode_note = {
-                    "type": "wpisano w okno",
-                    "clipboard": "skopiowano do schowka",
-                    "both": "wpisano + schowek",
-                    "preview": "dodano do podglądu",
-                }[mode]
-                self.info_lbl.configure(text=f"✓ {mode_note} ({ms:.0f} ms)", fg="#22c55e")
-
-        if not self._stop_event.is_set():
-            self.root.after(70, self._drain_ui_queue)
+            while True:
+                try:
+                    kind, payload = self._ui_queue.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == "status":
+                    txt, col = payload  # type: ignore[misc]
+                    self.status_lbl.configure(text=txt, fg=col)
+                elif kind == "info":
+                    txt, col = payload  # type: ignore[misc]
+                    self.info_lbl.configure(text=txt, fg=col)
+                elif kind == "revert_engine":
+                    self.engine_var.set(str(payload))
+                elif kind == "text":
+                    text, mode, ms, adapter = payload  # type: ignore[misc]
+                    self.transcript_box.insert("end", text + " ")
+                    self.transcript_box.see("end")
+                    if mode in {"clipboard", "both"}:
+                        copy_to_clipboard(self.root, text)
+                    self_focused = self.root.focus_displayof() is not None
+                    if mode in {"type", "both"} and not self_focused:
+                        try:
+                            adapter.type_text(text + " ")
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning("Direct typing failed: %s", exc)
+                    if mode in {"type", "both"} and self_focused:
+                        mode_note = "dodano tutaj (kliknij w Worda aby wpisywać bezpośrednio)"
+                    else:
+                        mode_note = {
+                            "type": "wpisano w okno",
+                            "clipboard": "skopiowano do schowka",
+                            "both": "wpisano + schowek",
+                            "preview": "dodano do podglądu",
+                        }[mode]
+                    self.info_lbl.configure(text=f"✓ {mode_note} ({ms:.0f} ms)", fg="#22c55e")
+        except Exception:
+            logger.exception("Error in DictationGUI UI loop")
+        finally:
+            if not self._stop_event.is_set():
+                self.root.after(40, self._drain_ui_queue)
 
     def _on_close(self) -> None:
         self._stop_event.set()
+        self._listening_event.clear()
         self._feedback.close()
+        if self._worker is not None and self._worker.is_alive():
+            self._worker.join(timeout=1.5)
         self.root.destroy()
 
     def run(self) -> None:
