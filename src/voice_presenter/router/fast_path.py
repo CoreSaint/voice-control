@@ -95,6 +95,13 @@ def match_fast_path(command: str) -> RouteDecision | None:
     if cleaned.startswith(("no ", "don t ", "dont ", "nie ")):
         return None
 
+    # Never steal compound/chained commands (e.g. "panel 1 i zakładka 3", "następny slajd a potem powiększ")
+    if re.search(
+        r"\b(?:a potem|nastepnie|potem|oraz|i (?:zakladk|kart|wlacz|odtworz|powieksz|pomniejsz|nastepn|kolejn|poprzedn|cofnij|slajd|panel|pulpit|przelacz|pokaz|otworz|odswiez|wycisz|zatrzymaj|pauz|pelny|czarny))",
+        cleaned,
+    ):
+        return None
+
     # Never greedily steal multi-step, app-targeted, or window-switching commands from the LLM router
     # (allow "pokaz slajdow" / "pokaz slajd N" / "pokaz panel N" to remain on the fast path)
     if re.search(

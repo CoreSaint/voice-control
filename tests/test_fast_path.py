@@ -106,6 +106,9 @@ def test_fast_path_workspace_switch() -> None:
         "poprzedni slajd w Google Slides",
         "następny slajd w PowerPoint",
         "dalej przetwarza dane w tle",
+        "panel 1 i zakładka 3",
+        "następny slajd a potem powiększ",
+        "czy mógłbyś przełączyć na przeglądarkę i włączyć zakładkę numer 1 proszę",
     ],
 )
 def test_fast_path_defers_complex_or_normal_speech_to_llm(phrase: str) -> None:

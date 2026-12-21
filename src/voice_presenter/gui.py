@@ -208,8 +208,8 @@ class PresenterGUI:
 
         self.root = tk.Tk()
         self.root.title("Voice Presenter — Sterowanie Głosowe")
-        self.root.geometry("560x660")
-        self.root.minsize(500, 580)
+        self.root.geometry("560x695")
+        self.root.minsize(500, 620)
         self.root.configure(bg="#111827")
 
         self._build_ui()
@@ -405,6 +405,22 @@ class PresenterGUI:
         fb_combo.pack(fill="x", pady=(4, 8))
         fb_combo.bind("<<ComboboxSelected>>", self._on_feedback_change)
 
+        self.follow_up_var = tk.BooleanVar(value=self.cfg.trigger.follow_up_enabled)
+        follow_cb = tk.Checkbutton(
+            opts_card,
+            text=f"Tryb rozmowy (bez powtarzania hasła przez {int(self.cfg.trigger.follow_up_seconds)} s)",
+            variable=self.follow_up_var,
+            command=self._on_follow_up_change,
+            takefocus=0,
+            bg=card,
+            fg=fg,
+            selectcolor="#111827",
+            activebackground=card,
+            activeforeground=fg,
+            font=(font_family, 9),
+        )
+        follow_cb.pack(anchor="w", pady=(0, 4))
+
         self.dry_run_var = tk.BooleanVar(value=self.cfg.general.dry_run)
         dry_cb = tk.Checkbutton(
             opts_card,
@@ -492,6 +508,10 @@ class PresenterGUI:
         with self._lock:
             self.cfg.general.dry_run = bool(self.dry_run_var.get())
 
+    def _on_follow_up_change(self) -> None:
+        with self._lock:
+            self.cfg.trigger.follow_up_enabled = bool(self.follow_up_var.get())
+
     def _on_thresh_change(self, val: str) -> None:
         new_val = float(val)
         self.thresh_val_lbl.configure(text=f"{new_val:.3f}")
@@ -566,6 +586,7 @@ class PresenterGUI:
             )
 
             history: deque[str] = deque(maxlen=max(1, self.cfg.router.context_window_size))
+            follow_up_until = 0.0
             self._ready = True
             if self._paused_event.is_set():
                 self._ui_queue.put(("status", ("⏸ Wstrzymany", "#f59e0b")))
@@ -605,7 +626,10 @@ class PresenterGUI:
 
                         gate = SpokenTriggerGate(trigger_cfg)
                         trig = gate.check(transcript)
-                        if not trig.triggered:
+                        in_follow_up = (
+                            trigger_cfg.follow_up_enabled and time.monotonic() < follow_up_until
+                        )
+                        if not trig.triggered and not in_follow_up:
                             history.append(transcript)
                             logger.info(
                                 "IGNORED | stt=%.0fms | mode=%s | text=%r",
@@ -620,21 +644,27 @@ class PresenterGUI:
                                 self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
                             continue
 
+                        command_text = trig.command if trig.triggered else transcript
+                        matched_label = trig.matched_trigger if trig.triggered else "follow_up"
                         logger.info(
                             "TRIGGERED | stt=%.0fms | match=%s | cmd=%r",
                             stt_ms,
-                            trig.matched_trigger,
-                            trig.command,
+                            matched_label,
+                            command_text,
                         )
                         try:
                             windows = adapter.list_windows()
                             decision = router.route(
-                                trig.command, windows=windows, recent_history=list(history)
+                                command_text, windows=windows, recent_history=list(history)
                             )
                             history.append(transcript)
                             result = executor.execute(decision)
                             if result.executed:
                                 self._feedback.play_ok(decision.actions)
+                                if trigger_cfg.follow_up_enabled:
+                                    follow_up_until = (
+                                        time.monotonic() + trigger_cfg.follow_up_seconds
+                                    )
                                 prefix = "[TEST] " if result.dry_run else "✓ "
                                 msg = f"{prefix}{', '.join(result.summary)} ({decision.latency_ms:.0f} ms)"
                                 logger.info(
@@ -647,7 +677,17 @@ class PresenterGUI:
                                 )
                                 self._ui_queue.put(("action", (msg, "#22c55e")))
                             else:
-                                self._feedback.play_skip()
+                                # Non-command speech during follow-up cleanly closes the window
+                                if not trig.triggered:
+                                    follow_up_until = 0.0
+                                    self._ui_queue.put(
+                                        ("action", ("(zwykła mowa — zamknięto tryb rozmowy)", "#9ca3af"))
+                                    )
+                                else:
+                                    self._feedback.play_skip()
+                                    self._ui_queue.put(
+                                        ("action", (f"Pominięto: {result.skipped_reason}", "#f59e0b"))
+                                    )
                                 logger.info(
                                     "SKIPPED | source=%s | route=%.0fms | conf=%.2f | reason=%s",
                                     decision.source,
@@ -655,16 +695,21 @@ class PresenterGUI:
                                     decision.confidence,
                                     result.skipped_reason,
                                 )
-                                self._ui_queue.put(
-                                    ("action", (f"Pominięto: {result.skipped_reason}", "#f59e0b"))
-                                )
                         except Exception as exc:
                             self._feedback.play_skip()
                             logger.exception("Action execution failed")
                             self._ui_queue.put(("action", (f"Błąd akcji: {exc}", "#ef4444")))
 
                         if not self._paused_event.is_set():
-                            self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+                            if (
+                                trigger_cfg.follow_up_enabled
+                                and time.monotonic() < follow_up_until
+                            ):
+                                self._ui_queue.put(
+                                    ("status", ("● Słucham dalej (bez hasła)…", "#38bdf8"))
+                                )
+                            else:
+                                self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
                 except Exception as exc:  # noqa: BLE001 — auto-retry if USB/HDMI mic disconnects
                     if self._stop_event.is_set():
                         break

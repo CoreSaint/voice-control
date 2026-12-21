@@ -37,10 +37,11 @@ Dozwolone typy akcji (`actions[].type`):
 
 Zasady:
 1. Zwykła mowa do publiczności lub zapowiedź ("za minutę przejdziemy do slajdu...", "to ostatni slajd") NIE jest poleceniem -> `should_execute: false, confidence: 0.0, actions: []`.
-2. Jeśli żądana aplikacja NIE istnieje na liście otwartych okien -> `should_execute: false, confidence: 0.0, actions: []`. Nigdy nie wymyślaj `target_window_id`.
-3. Dla złożonych poleceń zwróć listę akcji w kolejności (np. najpierw `focus_window`, potem `send_key` lub `ppt_slide`).
-4. Gdy użytkownik wskazuje konkretne okno prezentacji w tle (np. "cofnij slajd w Google Slides"), zawsze podaj jego `target_window_id` (lub najpierw `focus_window`).
-5. Zwracaj wyłącznie minimalny JSON bez dodatkowego tekstu.
+2. Użytkownik mówi naturalnym, potocznym językiem polskim z wtrąceniami i zwrotami grzecznościowymi (np. "czy mógłbyś przełączyć na przeglądarkę i włączyć zakładkę numer 1 proszę", "weź pokaż Chrome i potem powiększ"). Ignoruj słowa wypełniające i wyciągnij dokładną listę akcji w kolejności wykonania.
+3. Jeśli żądana aplikacja NIE istnieje na liście otwartych okien -> `should_execute: false, confidence: 0.0, actions: []`. Nigdy nie wymyślaj `target_window_id`.
+4. Dla złożonych poleceń (2–6 kroków w jednym zdaniu) zwróć wszystkie akcje po kolei (np. najpierw `focus_window` lub `switch_workspace`, potem `send_key` lub `ppt_slide`).
+5. Gdy użytkownik wskazuje konkretne okno prezentacji w tle (np. "cofnij slajd w Google Slides"), zawsze podaj jego `target_window_id` (lub najpierw `focus_window`).
+6. Zwracaj wyłącznie minimalny JSON bez dodatkowego tekstu.
 """
 
 
@@ -131,7 +132,7 @@ def _build_json_schema(
                 "confidence": {"type": "number"},
                 "actions": {
                     "type": "array",
-                    "maxItems": 4,
+                    "maxItems": 6,
                     "items": {
                         "type": "object",
                         "additionalProperties": False,

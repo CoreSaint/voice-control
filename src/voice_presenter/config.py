@@ -48,6 +48,8 @@ class TriggerConfig(BaseModel):
     )
     wakeword_model: str = "hey_jarvis"
     wakeword_threshold: float = 0.5
+    follow_up_enabled: bool = False
+    follow_up_seconds: float = 6.0
 
 
 class AudioConfig(BaseModel):

@@ -53,15 +53,23 @@ class ActionExecutor:
             )
 
         summaries: list[str] = []
-        for action in decision.actions:
-            if action.type == "type_text" and not self.allow_type_text:
-                continue
+        valid_actions = [
+            a
+            for a in decision.actions
+            if not (a.type == "type_text" and not self.allow_type_text)
+            and self._describe(a) not in {"", "noop"}
+        ]
+        for idx, action in enumerate(valid_actions):
             desc = self._describe(action)
-            if not desc or desc == "noop":
-                continue
             summaries.append(desc)
             if not self.dry_run:
                 self._run_action(action)
+                # Let newly focused windows/workspaces settle before delivering chained shortcuts
+                if idx + 1 < len(valid_actions) and action.type in {
+                    "focus_window",
+                    "switch_workspace",
+                }:
+                    time.sleep(0.15)
 
         if not summaries:
             return ExecutionResult(

@@ -37,6 +37,11 @@ presentation_cues = [
 wakeword_model = "hey_jarvis"
 wakeword_threshold = 0.5
 
+# Follow-up conversation window: stay awake for N seconds after a command so you don't
+# need to repeat "Komputer" for immediate follow-up commands (can be toggled live in GUI).
+follow_up_enabled = false
+follow_up_seconds = 6.0
+
 [audio]
 # Audio input device index or substring match (empty = system default microphone)
 device = ""
