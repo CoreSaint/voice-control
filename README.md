@@ -58,7 +58,7 @@ uv run voice-presenter run --dry-run
    git clone https://github.com/CoreSaint/voice-presenter.git
    ```
    *(Or click **Code → Download ZIP** on GitHub and unzip it.)*
-3. Double-click **`Install Voice Presenter.bat`** once. It automatically installs Python/dependencies, downloads Polish Whisper `large-v3-turbo` and `gemma4:e4b`, and creates a **`Voice Presenter`** icon on the **Desktop**.
+3. Double-click **`Install Voice Presenter.bat`** once. It automatically installs Python/dependencies, downloads **Parakeet TDT 0.6B v3** (Polish/EU speech recognition, ONNX CPU) and **`gemma4:e4b`**, and creates a **`Voice Presenter`** icon on the **Desktop**.
 4. From then on, the presenter just **double-clicks the `Voice Presenter` Desktop icon** (or **`Start Voice Presenter.bat`**) — it opens a simple Polish window with a big Pause/Resume button, live mic meter, and no terminal window.
 
 *(Optional: when you're ready to hand over a compiled folder with zero Python/uv setup, run `scripts\build-windows-exe.ps1` on Windows to build `dist\VoicePresenter\VoicePresenter.exe`.)*
@@ -79,7 +79,7 @@ Configure in `config.toml` or pass `--mode`:
 
 ## Benchmarked Local Models (Polish, 16-Case Presentation Suite)
 
-- **STT:** `large-v3-turbo` with `language = "pl"` (or `medium` on CPU-only laptops)
+- **STT:** **`parakeet`** (`nemo-parakeet-tdt-0.6b-v3` INT8 ONNX, default) — **~300–450 ms on CPU**, 25 EU languages incl. Polish, zero CUDA dependencies. *(Optional: `faster_whisper` via `uv sync --extra stt`.)*
 - **Router LLM (tested on AMD Radeon 860M Vulkan, `Q4_K_M`, compact JSON schema + dynamic window-ID enum):**
   - **`gemma4:e4b`** *(default)* — **15/16 (93.8%)**, 3/3 safety, ~2.7 s p50 on iGPU (~0.3–0.6 s on discrete GPU)
   - **`bielik-11b-v3.2`** — **15/16 (93.8%)**, 3/3 safety, strongest native Polish nuance (recommended if the Windows machine has a discrete NVIDIA GPU)

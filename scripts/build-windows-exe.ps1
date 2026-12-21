@@ -13,11 +13,10 @@ uv run pyinstaller `
     --name VoicePresenter `
     --onedir `
     --windowed `
-    --collect-all faster_whisper `
-    --collect-all ctranslate2 `
+    --collect-all onnx_asr `
+    --collect-all onnxruntime `
     --collect-all sounddevice `
     --collect-all _sounddevice_data `
-    --collect-all onnxruntime `
     --hidden-import voice_presenter.adapters.windows `
     --hidden-import win32gui `
     --hidden-import win32process `

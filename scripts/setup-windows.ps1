@@ -22,11 +22,11 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Write-Host "[1/5] uv juz zainstalowany." -ForegroundColor Green
 }
 
-# 2. Sync Python 3.12 + faster-whisper + Windows Win32/PowerPoint/audio adapters
-Write-Host "[2/5] Instalowanie Pythona 3.12 i zaleznosci (faster-whisper + Windows API)..." -ForegroundColor Cyan
-uv sync --extra stt
+# 2. Sync Python 3.12 + Parakeet TDT v3 (onnx-asr) + Windows Win32/PowerPoint/audio adapters
+Write-Host "[2/5] Instalowanie Pythona 3.12 i zaleznosci (Parakeet STT + Windows API)..." -ForegroundColor Cyan
+uv sync
 if ($LASTEXITCODE -ne 0) {
-    throw "uv sync --extra stt zakonczylo sie bledem (kod $LASTEXITCODE)."
+    throw "uv sync zakonczylo sie bledem (kod $LASTEXITCODE)."
 }
 
 # 3. Create config.toml as BOM-free UTF-8 (avoids PowerShell 5.1 ANSI mojibake & UTF-8 BOM crash)
@@ -41,11 +41,11 @@ if (-not (Test-Path $ConfigPath)) {
     Write-Host "[3/5] Zachowano istniejacy config.toml." -ForegroundColor Green
 }
 
-# 4. Pre-download Polish Whisper model (auto: large-v3-turbo on CUDA GPU, fast small on CPU)
-Write-Host "[4/5] Pobieranie polskiego modelu mowy Whisper (auto: GPU large-v3-turbo / CPU small)..." -ForegroundColor Cyan
-uv run python -c "from voice_presenter.audio.stt import FasterWhisperSTT; from voice_presenter.config import STTConfig; s = FasterWhisperSTT(STTConfig(model='auto'), language='pl'); print('Whisper OK:', s.resolved_model, s.resolved_device)"
+# 4. Pre-download NVIDIA Parakeet TDT 0.6B v3 (INT8 ONNX, ~660 MB, 25 EU langs incl. Polish)
+Write-Host "[4/5] Pobieranie modelu mowy Parakeet TDT 0.6B v3 (INT8 ONNX, ~660 MB)..." -ForegroundColor Cyan
+uv run python -c "from voice_presenter.audio.stt import build_stt_backend; from voice_presenter.config import STTConfig; s = build_stt_backend(STTConfig(backend='parakeet'), language='pl'); print('STT OK:', s.resolved_model, s.resolved_device)"
 if ($LASTEXITCODE -ne 0) {
-    throw "Pobieranie/test modelu Whisper nie powiodlo sie (kod $LASTEXITCODE)."
+    throw "Pobieranie/test modelu Parakeet nie powiodlo sie (kod $LASTEXITCODE)."
 }
 
 # 5. Ollama + Gemma 4 E4B check (supports PATH and default %LOCALAPPDATA%\Programs\Ollama location)
