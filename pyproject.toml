@@ -25,6 +25,10 @@ dependencies = [
 stt = [
     "faster-whisper>=1.1.0",
 ]
+parakeet = [
+    "onnx-asr>=0.10.0",
+    "onnxruntime>=1.18.0",
+]
 wakeword = [
     "openwakeword>=0.6.0",
     "onnxruntime>=1.18.0",

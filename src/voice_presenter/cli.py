@@ -200,7 +200,11 @@ def doctor(
     except (RuntimeError, OSError, ValueError) as exc:
         table.add_row("Audio input devices", f"[red]ERROR: {exc}[/red]")
 
-    for mod, extra in (("faster_whisper", "stt"), ("openwakeword", "wakeword")):
+    for mod, extra in (
+        ("faster_whisper", "stt"),
+        ("onnx_asr", "parakeet"),
+        ("openwakeword", "wakeword"),
+    ):
         try:
             __import__(mod)
             table.add_row(f"Package: {mod}", "[green]installed[/green]")

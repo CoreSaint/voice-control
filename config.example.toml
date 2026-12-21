@@ -55,13 +55,15 @@ pre_roll_s = 0.45
 
 [stt]
 # Backends:
-#   "faster_whisper" -> cross-platform local Whisper (recommended for Windows & Linux)
+#   "faster_whisper" -> cross-platform local Whisper (auto: GPU large-v3-turbo / CPU small)
+#   "parakeet"       -> NVIDIA Parakeet TDT 0.6B v3 via onnx-asr (25 EU langs incl. Polish, very fast on CPU!)
 #   "openai_api"     -> remote/local Whisper HTTP server (/v1/audio/transcriptions)
 backend = "faster_whisper"
 
-# "auto" selects "large-v3-turbo" on CUDA GPUs (~0.25s) and fast multilingual "small" on CPU (~0.5s).
-# You can also force "small", "medium", or "large-v3-turbo".
+# faster_whisper: "auto" selects "large-v3-turbo" on CUDA GPUs and "small" on CPU.
+# parakeet:       "auto" selects "nemo-parakeet-tdt-0.6b-v3" (INT8 ONNX).
 model = "auto"
+parakeet_quantization = "int8"
 # "auto" picks CUDA when available, otherwise CPU int8
 device = "auto"
 compute_type = "auto"

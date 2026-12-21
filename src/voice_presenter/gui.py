@@ -511,7 +511,8 @@ class PresenterGUI:
                     daemon=True,
                 ).start()
 
-            self._ui_queue.put(("status", ("● Ładowanie Whisper…", "#fbbf24")))
+            stt_name = "Parakeet" if self.cfg.stt.backend == "parakeet" else "Whisper"
+            self._ui_queue.put(("status", (f"● Ładowanie {stt_name}…", "#fbbf24")))
             stt = build_stt_backend(self.cfg.stt, language=self.cfg.general.language)
             if self._stop_event.is_set():
                 return

@@ -61,13 +61,15 @@ class AudioConfig(BaseModel):
 
 
 class STTConfig(BaseModel):
-    backend: Literal["faster_whisper", "openai_api"] = "faster_whisper"
-    # "auto" picks large-v3-turbo on CUDA GPUs and fast multilingual "small" on CPU
+    backend: Literal["faster_whisper", "parakeet", "openai_api"] = "faster_whisper"
+    # faster_whisper: "auto" picks large-v3-turbo on CUDA GPUs and fast multilingual "small" on CPU
+    # parakeet: defaults to "nemo-parakeet-tdt-0.6b-v3" (25 EU languages incl. Polish, INT8 ONNX)
     model: str = "auto"
     device: str = "auto"
     compute_type: str = "auto"
     cpu_threads: int = 8
     vad_filter: bool = False
+    parakeet_quantization: str = "int8"
     initial_prompt: str = (
         "Komputer, asystent, następny slajd, kolejny slajd, poprzedni slajd, "
         "cofnij slajd, pierwszy slajd, drugi slajd, ostatni slajd, przełącz na przeglądarkę, "

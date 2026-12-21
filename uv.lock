@@ -591,6 +591,19 @@ wheels = [
 ]
 
 [[package]]
+name = "onnx-asr"
+version = "0.13.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2a/7e/769b3d2396cf668bd479943234ac967d82b051a8d9ac6ff350c477b971a0/onnx_asr-0.13.0.tar.gz", hash = "sha256:e095c2c4c45ed6f910e50a2d98ee40f2d99a1e7bdeb4a2355e83c14a19083fd1", size = 87076, upload-time = "2026-12-11T05:10:23.712Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b4/80/ae4dee0244d9053631764e3ee52493432c54e181fd37d777951329f39c30/onnx_asr-0.13.0-py3-none-any.whl", hash = "sha256:086b6b8caf6986e23d80a992dec4066e4427df315345a0bb0f342002861141cd", size = 340379, upload-time = "2026-12-11T05:10:21.994Z" },
+]
+
+[[package]]
 name = "onnxruntime"
 version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1246,6 +1259,10 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+parakeet = [
+    { name = "onnx-asr" },
+    { name = "onnxruntime" },
+]
 stt = [
     { name = "faster-whisper" },
 ]
@@ -1260,6 +1277,8 @@ requires-dist = [
     { name = "faster-whisper", marker = "extra == 'stt'", specifier = ">=1.1.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "numpy", specifier = ">=1.26.0" },
+    { name = "onnx-asr", marker = "extra == 'parakeet'", specifier = ">=0.10.0" },
+    { name = "onnxruntime", marker = "extra == 'parakeet'", specifier = ">=1.18.0" },
     { name = "onnxruntime", marker = "extra == 'wakeword'", specifier = ">=1.18.0" },
     { name = "openwakeword", marker = "extra == 'wakeword'", specifier = ">=0.6.0" },
     { name = "pycaw", marker = "sys_platform == 'win32'", specifier = ">=20240210" },
@@ -1271,4 +1290,4 @@ requires-dist = [
     { name = "sounddevice", specifier = ">=0.4.6" },
     { name = "typer", specifier = ">=0.12.0" },
 ]
-provides-extras = ["stt", "wakeword", "dev"]
+provides-extras = ["stt", "parakeet", "wakeword", "dev"]

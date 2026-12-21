@@ -131,6 +131,34 @@ class FasterWhisperSTT(STTBackend):
         return " ".join(seg.text.strip() for seg in segments).strip()
 
 
+class ParakeetSTT(STTBackend):
+    """NVIDIA Parakeet TDT 0.6B v3 via onnx-asr (25 EU languages incl. Polish, fast on CPU/Windows)."""
+
+    DEFAULT_MODEL = "nemo-parakeet-tdt-0.6b-v3"
+
+    def __init__(self, config: STTConfig, language: str = "pl") -> None:
+        self.config = config
+        self.language = language
+        try:
+            import onnx_asr  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise RuntimeError(
+                "onnx-asr is not installed. Install it with: uv sync --extra parakeet"
+            ) from exc
+
+        model_name = self.DEFAULT_MODEL if config.model == "auto" else config.model
+        quant = config.parakeet_quantization or "int8"
+        self.resolved_model = f"{model_name}:{quant}"
+        self.resolved_device = "onnx-cpu"
+        self._model = onnx_asr.load_model(model_name, quantization=quant)
+
+    def transcribe(self, audio_f32: np.ndarray, sample_rate: int = 16000) -> str:
+        result = self._model.recognize(audio_f32, sample_rate=sample_rate)
+        if isinstance(result, str):
+            return result.strip()
+        return str(result).strip()
+
+
 class OpenAIWhisperSTT(STTBackend):
     """Sends WAV audio to any local/remote OpenAI-compatible Whisper endpoint."""
 
@@ -163,6 +191,8 @@ class OpenAIWhisperSTT(STTBackend):
 def build_stt_backend(config: STTConfig, language: str = "pl") -> STTBackend:
     if config.backend == "faster_whisper":
         return FasterWhisperSTT(config, language=language)
+    if config.backend == "parakeet":
+        return ParakeetSTT(config, language=language)
     if config.backend == "openai_api":
         return OpenAIWhisperSTT(config, language=language)
     raise ValueError(f"Unknown STT backend: {config.backend!r}")
