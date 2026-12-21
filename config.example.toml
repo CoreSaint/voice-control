@@ -105,3 +105,12 @@ use_structured_output = true
 context_window_size = 4
 # Disable reasoning/thinking tokens on models like Qwen3 for lower latency
 disable_thinking = true
+
+[feedback]
+# Audio confirmation mode:
+#   "off"   -> silent (recommended on room/projector speakers during a live talk)
+#   "chime" -> soft rising tone on success, low blip on skip/error (0% CPU)
+#   "voice" -> local Polish Piper voice reply ("Następny slajd", "Zakładka 3", ...)
+mode = "chime"
+voice = "pl_PL-gosia-medium"
+volume = 0.65

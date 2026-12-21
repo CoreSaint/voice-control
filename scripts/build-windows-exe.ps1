@@ -15,6 +15,7 @@ uv run pyinstaller `
     --windowed `
     --collect-all onnx_asr `
     --collect-all onnxruntime `
+    --collect-all piper_tts `
     --collect-all sounddevice `
     --collect-all _sounddevice_data `
     --hidden-import voice_presenter.adapters.windows `

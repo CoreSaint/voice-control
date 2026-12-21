@@ -27,6 +27,7 @@ import httpx
 
 from voice_presenter.adapters import get_os_adapter
 from voice_presenter.audio import (
+    AudioFeedback,
     SpokenTriggerGate,
     UtteranceCapture,
     build_stt_backend,
@@ -41,6 +42,12 @@ logger = logging.getLogger(__name__)
 MODE_LABELS: dict[str, Literal["presentation", "prefix"]] = {
     "Tryb prezentacji (slajdy bez hasła + 'Komputer, ...')": "presentation",
     "Tylko z hasłem 'Komputer, ...' (najbezpieczniejszy)": "prefix",
+}
+
+FEEDBACK_LABELS: dict[str, Literal["off", "chime", "voice"]] = {
+    "Wyłączone (cisza — na prezentację)": "off",
+    "Sygnał dźwiękowy (krótki ton)": "chime",
+    "Głos PL — Piper (mówi co wykonał)": "voice",
 }
 
 
@@ -195,13 +202,14 @@ class PresenterGUI:
         self._latest_level: tuple[float, float] = (0.0, self.cfg.audio.vad_rms_threshold)
         self._worker: threading.Thread | None = None
         self._managed_llm_proc: subprocess.Popen[bytes] | None = None
+        self._feedback = AudioFeedback(self.cfg.feedback)
         self._lock = threading.Lock()
         self._device_label_to_spec: dict[str, str] = {}
 
         self.root = tk.Tk()
         self.root.title("Voice Presenter — Sterowanie Głosowe")
-        self.root.geometry("560x610")
-        self.root.minsize(500, 540)
+        self.root.geometry("560x660")
+        self.root.minsize(500, 580)
         self.root.configure(bg="#111827")
 
         self._build_ui()
@@ -376,6 +384,27 @@ class PresenterGUI:
         mode_combo.pack(fill="x", pady=(4, 8))
         mode_combo.bind("<<ComboboxSelected>>", self._on_mode_change)
 
+        tk.Label(
+            opts_card,
+            text="Potwierdzenie dźwiękowe:",
+            font=(font_family, 9, "bold"),
+            fg=fg,
+            bg=card,
+        ).pack(anchor="w")
+        self.feedback_var = tk.StringVar()
+        rev_fb = {v: k for k, v in FEEDBACK_LABELS.items()}
+        self.feedback_var.set(rev_fb.get(self.cfg.feedback.mode, next(iter(FEEDBACK_LABELS))))
+
+        fb_combo = ttk.Combobox(
+            opts_card,
+            textvariable=self.feedback_var,
+            values=list(FEEDBACK_LABELS.keys()),
+            state="readonly",
+            takefocus=0,
+        )
+        fb_combo.pack(fill="x", pady=(4, 8))
+        fb_combo.bind("<<ComboboxSelected>>", self._on_feedback_change)
+
         self.dry_run_var = tk.BooleanVar(value=self.cfg.general.dry_run)
         dry_cb = tk.Checkbutton(
             opts_card,
@@ -452,6 +481,12 @@ class PresenterGUI:
         new_mode = MODE_LABELS[self.mode_var.get()]
         with self._lock:
             self.cfg.trigger.mode = new_mode
+
+    def _on_feedback_change(self, _event: object = None) -> None:
+        new_fb = FEEDBACK_LABELS[self.feedback_var.get()]
+        with self._lock:
+            self.cfg.feedback.mode = new_fb
+        self._feedback.set_mode(new_fb)
 
     def _on_dry_run_change(self) -> None:
         with self._lock:
@@ -547,7 +582,8 @@ class PresenterGUI:
                     for audio in capture.iter_utterances(
                         stop_check=lambda: self._stop_event.is_set()
                         or self._restart_capture_event.is_set(),
-                        is_paused=self._paused_event.is_set,
+                        is_paused=lambda: self._paused_event.is_set()
+                        or self._feedback.is_mic_gated(),
                         on_level=_on_level,
                     ):
                         if self._stop_event.is_set():
@@ -598,6 +634,7 @@ class PresenterGUI:
                             history.append(transcript)
                             result = executor.execute(decision)
                             if result.executed:
+                                self._feedback.play_ok(decision.actions)
                                 prefix = "[TEST] " if result.dry_run else "✓ "
                                 msg = f"{prefix}{', '.join(result.summary)} ({decision.latency_ms:.0f} ms)"
                                 logger.info(
@@ -610,6 +647,7 @@ class PresenterGUI:
                                 )
                                 self._ui_queue.put(("action", (msg, "#22c55e")))
                             else:
+                                self._feedback.play_skip()
                                 logger.info(
                                     "SKIPPED | source=%s | route=%.0fms | conf=%.2f | reason=%s",
                                     decision.source,
@@ -621,6 +659,7 @@ class PresenterGUI:
                                     ("action", (f"Pominięto: {result.skipped_reason}", "#f59e0b"))
                                 )
                         except Exception as exc:
+                            self._feedback.play_skip()
                             logger.exception("Action execution failed")
                             self._ui_queue.put(("action", (f"Błąd akcji: {exc}", "#ef4444")))
 
@@ -679,6 +718,7 @@ class PresenterGUI:
 
     def _on_close(self) -> None:
         self._stop_event.set()
+        self._feedback.close()
         if self._worker is not None and self._worker.is_alive():
             self._worker.join(timeout=1.5)
         proc = self._managed_llm_proc

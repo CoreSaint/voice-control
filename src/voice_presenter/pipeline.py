@@ -9,6 +9,7 @@ from rich.console import Console
 
 from voice_presenter.adapters import OSAdapter
 from voice_presenter.audio import (
+    AudioFeedback,
     SpokenTriggerGate,
     UtteranceCapture,
     WakeWordDetector,
@@ -42,6 +43,7 @@ class VoicePresenterPipeline:
             allow_type_text=config.general.allow_type_text,
         )
         self.trigger_gate = SpokenTriggerGate(config.trigger)
+        self.feedback = AudioFeedback(config.feedback)
         self.history: deque[str] = deque(maxlen=max(1, config.router.context_window_size))
         self._stop_requested = False
 
@@ -90,6 +92,7 @@ class VoicePresenterPipeline:
         try:
             for audio in capture.iter_utterances(
                 stop_check=lambda: self._stop_requested,
+                is_paused=self.feedback.is_mic_gated,
                 wake_detector=wake_detector,
                 on_wake=_on_wake,
             ):
@@ -123,19 +126,23 @@ class VoicePresenterPipeline:
 
                     result = self.executor.execute(decision)
                     if result.executed:
+                        self.feedback.play_ok(decision.actions)
                         tag = "[cyan]DRY-RUN[/cyan]" if result.dry_run else "[green]EXECUTED[/green]"
                         self.console.print(
                             f"  {tag} ({decision.source}, {decision.latency_ms:.0f} ms, "
                             f"conf={decision.confidence:.2f}): {', '.join(result.summary)}"
                         )
                     else:
+                        self.feedback.play_skip()
                         self.console.print(
                             f"  [dim]Skipped ({decision.source}, {decision.latency_ms:.0f} ms): "
                             f"{result.skipped_reason}[/dim]"
                         )
                 except Exception as exc:  # noqa: BLE001 — includes Windows COMError / pywintypes
+                    self.feedback.play_skip()
                     self.console.print(f"  [red]Action error (continuing): {exc}[/red]")
         finally:
+            self.feedback.close()
             stt.close()
             self.router.close()
             self.console.print("\n[bold]Stopped.[/bold]")

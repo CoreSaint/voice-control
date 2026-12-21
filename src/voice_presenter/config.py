@@ -94,12 +94,19 @@ class RouterConfig(BaseModel):
     disable_thinking: bool = True
 
 
+class FeedbackConfig(BaseModel):
+    mode: Literal["off", "chime", "voice"] = "chime"
+    voice: str = "pl_PL-gosia-medium"
+    volume: float = 0.65
+
+
 class AppConfig(BaseModel):
     general: GeneralConfig = Field(default_factory=GeneralConfig)
     trigger: TriggerConfig = Field(default_factory=TriggerConfig)
     audio: AudioConfig = Field(default_factory=AudioConfig)
     stt: STTConfig = Field(default_factory=STTConfig)
     router: RouterConfig = Field(default_factory=RouterConfig)
+    feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
