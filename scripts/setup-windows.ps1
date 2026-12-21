@@ -34,9 +34,8 @@ $ConfigPath = Join-Path $ProjectDir "config.toml"
 $ExamplePath = Join-Path $ProjectDir "config.example.toml"
 if (-not (Test-Path $ConfigPath)) {
     $cfgText = [System.IO.File]::ReadAllText($ExamplePath, $Utf8NoBom)
-    $cfgText = $cfgText.Replace('mode = "prefix"', 'mode = "presentation"')
     [System.IO.File]::WriteAllText($ConfigPath, $cfgText, $Utf8NoBom)
-    Write-Host "[3/5] Utworzono config.toml (UTF-8 bez BOM, tryb prezentacji, model: gemma4:e4b)." -ForegroundColor Green
+    Write-Host "[3/5] Utworzono config.toml (UTF-8 bez BOM, bezpieczny tryb z haslem 'Dell, ...')." -ForegroundColor Green
 } else {
     Write-Host "[3/5] Zachowano istniejacy config.toml." -ForegroundColor Green
 }

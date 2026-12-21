@@ -193,7 +193,7 @@ class PresenterGUI:
         _ensure_linux_display()
         self.cfg: AppConfig = load_config(config_path)
         if self.cfg.trigger.mode not in {"presentation", "prefix"}:
-            self.cfg.trigger.mode = "presentation"
+            self.cfg.trigger.mode = "prefix"
 
         self._stop_event = threading.Event()
         self._paused_event = threading.Event()
