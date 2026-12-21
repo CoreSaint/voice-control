@@ -72,6 +72,7 @@ HYPR_KEY_MAP: dict[str, tuple[str, str]] = {
     "ctrl+w": ("CTRL", "w"),
     "alt+tab": ("ALT", "Tab"),
     "super+f": ("SUPER", "f"),
+    "media_play_pause": ("", "XF86AudioPlay"),
 }
 
 

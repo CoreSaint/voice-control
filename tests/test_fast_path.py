@@ -156,7 +156,7 @@ def test_fast_path_browser_tab_numbers() -> None:
 
     for media_cmd in ("włącz wideo", "play wideo", "odtwórz wideo", "graj wideo"):
         mc = match_fast_path(media_cmd)
-        assert mc is not None and mc.actions[0].key == "space"
+        assert mc is not None and mc.actions[0].key == "media_play_pause"
 
     p3 = match_fast_path("Wróć panel trzy.")
     assert p3 is not None and p3.actions[0].workspace == 3

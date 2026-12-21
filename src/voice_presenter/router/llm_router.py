@@ -25,7 +25,7 @@ Dozwolone typy akcji (`actions[].type`):
   - poprzednia karta / zakładka w przeglądarce -> `ctrl+shift+tab`
   - zakładka / karta numer 1..9 (np. "zakładka nr 1", "druga karta") -> `ctrl+1` .. `ctrl+9`
   - wróć do poprzedniego / tamtego okna -> `alt+tab`
-  - odtwórz / włącz / zatrzymaj wideo / pauza / play -> `space`
+  - odtwórz / włącz / zatrzymaj wideo / pauza / play -> `media_play_pause`
   - powiększ / większa czcionka / przybliż -> `ctrl+plus`
   - pomniejsz / mniejsza czcionka / oddal -> `ctrl+minus`
   - resetuj powiększenie -> `ctrl+0`
@@ -100,6 +100,7 @@ def _build_json_schema(
                 "ctrl+minus",
                 "ctrl+0",
                 "alt+tab",
+                "media_play_pause",
                 "b",
                 "w",
             ],

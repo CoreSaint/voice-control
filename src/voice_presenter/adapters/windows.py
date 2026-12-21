@@ -82,6 +82,7 @@ WIN_KEY_MAP: dict[str, tuple[list[int], int]] = {
     "ctrl+w": ([VK_CONTROL], 0x57),
     "alt+tab": ([VK_MENU], 0x09),
     "super+f": ([VK_LWIN], 0x46),
+    "media_play_pause": ([], 0xB3),  # VK_MEDIA_PLAY_PAUSE
 }
 
 INPUT_KEYBOARD = 1

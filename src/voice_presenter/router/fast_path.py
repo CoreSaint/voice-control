@@ -312,7 +312,7 @@ def match_fast_path(command: str) -> RouteDecision | None:
         "graj wideo",
         "pause",
     }:
-        return _decision("Play/pause media", [Action(type="send_key", key="space")])
+        return _decision("Play/pause media", [Action(type="send_key", key="media_play_pause")])
 
     if cleaned in {"zamknij karte", "zamknij zakladke", "close tab"}:
         return _decision("Close tab", [Action(type="send_key", key="ctrl+w")])
