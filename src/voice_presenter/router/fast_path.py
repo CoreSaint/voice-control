@@ -57,7 +57,9 @@ NUMBER_WORDS: dict[str, int] = {
 }
 
 # Leading Polish fillers (excludes bare English "no" before English commands)
-LEADING_FILLERS = re.compile(r"^(?:(?:dobra|okej|ok|teraz|prosze|poprosze|no dobra|no to|eee|yyy|yy|ee|e)\s+)+")
+LEADING_FILLERS = re.compile(
+    r"^(?:(?:dobra|okej|ok|teraz|prosze|poprosze|no dobra|no to|czy mozesz|mozesz|moglbys|wez|eee|yyy|yy|ee|e)\s+)+"
+)
 TRAILING_FILLERS = re.compile(r"(?:\s+(?:prosze|poprosze|please|now|teraz))+$")
 
 
@@ -109,6 +111,9 @@ APP_ALIASES: dict[str, str] = {
     "notepad": "notepad",
     "eksplorator": "explorer",
     "eksplorator plikow": "explorer",
+    "przegladarka plikow": "explorer",
+    "przegladarke plikow": "explorer",
+    "przegladarke aplikow": "explorer",
     "pliki": "explorer",
     "moj komputer": "explorer",
     "ten komputer": "explorer",
@@ -130,8 +135,9 @@ APP_ALIASES: dict[str, str] = {
 # Sorted longest-first so "microsoft word" / "eksplorator plikow" match before shorter aliases
 _APP_ALIAS_PATTERN = "|".join(re.escape(k) for k in sorted(APP_ALIASES, key=len, reverse=True))
 LAUNCH_APP_RE = re.compile(
-    rf"^(?:otworz|uruchom|wlacz|odpal|pokaz|przelacz na|przejdz na|przejdz do|open|start|launch|show|switch to)"
-    rf"(?:\s+(?:program|aplikacje|okno|mi))?\s+({_APP_ALIAS_PATTERN})(?:\b|$)"
+    rf"^(?:(?:otworz|otworzyc|uruchom|uruchomic|wlacz|wlaczyc|odpal|odpalic|pokaz|pokazac|"
+    rf"przelacz na|przelaczyc na|przejdz na|przejdz do|open|start|launch|show|switch to)"
+    rf"(?:\s+(?:program|aplikacje|okno|mi))?\s+)?({_APP_ALIAS_PATTERN})(?:\b|$)"
 )
 
 

@@ -125,6 +125,10 @@ class FasterWhisperSTT(STTBackend):
             language=self.language or None,
             initial_prompt=self.config.initial_prompt or None,
             beam_size=1,
+            temperature=0.0,  # Disable 6x temperature fallback retries on noisy clips
+            repetition_penalty=1.1,
+            no_repeat_ngram_size=3,
+            no_speech_threshold=0.55,
             vad_filter=self.config.vad_filter,
             condition_on_previous_text=False,
         )
