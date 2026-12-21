@@ -84,10 +84,10 @@ class UtteranceCapture:
         return float(np.sqrt(np.mean(np.square(frame, dtype=np.float32)) + 1e-12))
 
     def effective_threshold(self) -> float:
-        """Dynamic threshold staying above ambient room noise without over-suppressing speech."""
+        """Dynamic threshold staying gently above ambient room noise without suppressing speech."""
         if not self.config.adaptive_vad:
             return self.config.vad_rms_threshold
-        adaptive = min(self.noise_floor * 1.8, 0.06)
+        adaptive = min(self.noise_floor * 1.35 + 0.004, 0.045)
         return max(self.config.vad_rms_threshold, adaptive)
 
     def _open_stream(
@@ -196,17 +196,17 @@ class UtteranceCapture:
                         rms = self._rms(frame)
                         rms_window.append(rms)
 
-                        # Quick ~0.5s startup ambient calibration (25th percentile avoids speech spikes)
+                        # Quick ~0.5s startup ambient calibration (15th percentile avoids speech spikes)
                         if self.config.adaptive_vad and len(calib_samples) < 6:
                             calib_samples.append(rms)
-                            self.noise_floor = float(np.percentile(calib_samples, 25))
+                            self.noise_floor = float(np.percentile(calib_samples, 15))
                             if on_level:
                                 on_level(rms, self.effective_threshold())
                             continue
 
                         # Continuously track ambient floor even during sustained fan/room noise
                         if self.config.adaptive_vad and len(rms_window) >= 15:
-                            low_p = float(np.percentile(rms_window, 20))
+                            low_p = float(np.percentile(rms_window, 15))
                             self.noise_floor = 0.94 * self.noise_floor + 0.06 * low_p
 
                         thresh = self.effective_threshold()

@@ -642,6 +642,13 @@ class PresenterGUI:
                         transcript = stt.transcribe(audio, sample_rate=self.cfg.audio.sample_rate)
                         stt_ms = (time.perf_counter() - t_stt) * 1000.0
                         if not transcript:
+                            peak = float(audio.max()) if len(audio) else 0.0
+                            logger.info(
+                                "EMPTY_STT | stt=%.0fms | clip=%.2fs | peak=%.3f",
+                                stt_ms,
+                                len(audio) / max(1, self.cfg.audio.sample_rate),
+                                peak,
+                            )
                             if not self._paused_event.is_set():
                                 self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
                             continue
@@ -811,6 +818,7 @@ class PresenterGUI:
         self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 14)
         self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
         self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 14)
+        self.thresh_val_lbl.configure(text=f"{eff_thresh:.3f}")
 
         while True:
             try:
