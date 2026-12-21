@@ -125,3 +125,14 @@ def test_fast_path_leading_slide_phrases_with_trailing_narration() -> None:
 
     d4 = match_fast_path("drugi slajd i teraz omówimy wyniki")
     assert d4 is not None and d4.actions[0].ppt_command == "goto" and d4.actions[0].slide_number == 2
+
+
+def test_fast_path_browser_tab_numbers() -> None:
+    t1 = match_fast_path("zakładka numer 1")
+    assert t1 is not None and t1.actions[0].key == "ctrl+1"
+
+    t2 = match_fast_path("druga zakładka")
+    assert t2 is not None and t2.actions[0].key == "ctrl+2"
+
+    t3 = match_fast_path("karta 5")
+    assert t3 is not None and t3.actions[0].key == "ctrl+5"

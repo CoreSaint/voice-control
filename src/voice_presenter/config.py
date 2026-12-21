@@ -54,7 +54,7 @@ class AudioConfig(BaseModel):
     sample_rate: int = 16000
     vad_rms_threshold: float = 0.020
     adaptive_vad: bool = True
-    silence_duration_s: float = 0.55
+    silence_duration_s: float = 0.75
     min_speech_s: float = 0.30
     max_speech_s: float = 5.0
     pre_roll_s: float = 0.45

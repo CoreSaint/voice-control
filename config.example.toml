@@ -45,7 +45,7 @@ sample_rate = 16000
 vad_rms_threshold = 0.020
 adaptive_vad = true
 # Seconds of silence that end a spoken utterance
-silence_duration_s = 0.55
+silence_duration_s = 0.75
 # Ignore very short noises/clicks shorter than this
 min_speech_s = 0.30
 # Hard cap per captured utterance (commands are short!)

@@ -253,11 +253,29 @@ def match_fast_path(command: str) -> RouteDecision | None:
     if cleaned in {"resetuj powiekszenie", "normalny rozmiar", "reset zoom"}:
         return _decision("Reset zoom", [Action(type="send_key", key="ctrl+0")])
 
-    if cleaned in {"nastepna karta", "kolejna karta", "next tab"}:
+    if cleaned in {"nastepna karta", "kolejna karta", "nastepna zakladka", "kolejna zakladka", "next tab"}:
         return _decision("Next browser tab", [Action(type="send_key", key="ctrl+tab")])
 
-    if cleaned in {"poprzednia karta", "previous tab"}:
+    if cleaned in {"poprzednia karta", "poprzednia zakladka", "previous tab"}:
         return _decision("Previous browser tab", [Action(type="send_key", key="ctrl+shift+tab")])
+
+    # Jump to browser tab 1..9: "zakładka 1", "zakładka numer 3", "karta druga", "tab 2"
+    m = re.fullmatch(
+        r"(?:przejdz na |przejdz do |na )?(?:zakladk[aei]|kart[aei]|tab)\s+(?:numer\s+|nr\s+)?(\w+)",
+        cleaned,
+    )
+    if not m:
+        m = re.fullmatch(
+            r"(?:przejdz na |na )?(\w+)\s+(?:zakladk[aei]|kart[aei]|tab)",
+            cleaned,
+        )
+    if m:
+        tab_num = _parse_number(m.group(1))
+        if tab_num is not None and 1 <= tab_num <= 9:
+            return _decision(
+                f"Switch to browser tab {tab_num}",
+                [Action(type="send_key", key=f"ctrl+{tab_num}")],
+            )
 
     # 7. Workspace / virtual desktop switching
     m = re.fullmatch(

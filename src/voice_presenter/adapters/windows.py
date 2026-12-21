@@ -66,6 +66,15 @@ WIN_KEY_MAP: dict[str, tuple[list[int], int]] = {
     "w": ([], 0x57),              # 'W' (white screen in PowerPoint/Impress)
     "ctrl+tab": ([VK_CONTROL], 0x09),
     "ctrl+shift+tab": ([VK_CONTROL, VK_SHIFT], 0x09),
+    "ctrl+1": ([VK_CONTROL], 0x31),
+    "ctrl+2": ([VK_CONTROL], 0x32),
+    "ctrl+3": ([VK_CONTROL], 0x33),
+    "ctrl+4": ([VK_CONTROL], 0x34),
+    "ctrl+5": ([VK_CONTROL], 0x35),
+    "ctrl+6": ([VK_CONTROL], 0x36),
+    "ctrl+7": ([VK_CONTROL], 0x37),
+    "ctrl+8": ([VK_CONTROL], 0x38),
+    "ctrl+9": ([VK_CONTROL], 0x39),
     "ctrl+plus": ([VK_CONTROL], 0xBB),   # VK_OEM_PLUS
     "ctrl+minus": ([VK_CONTROL], 0xBD),  # VK_OEM_MINUS
     "ctrl+0": ([VK_CONTROL], 0x30),

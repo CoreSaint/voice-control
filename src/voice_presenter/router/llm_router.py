@@ -21,8 +21,10 @@ Dozwolone typy akcji (`actions[].type`):
 - `switch_workspace`: wymaga `workspace` (1..10).
 - `send_key`: wymaga `key`, opcjonalnie `target_window_id`, `repeat` (1..10).
   Mapowanie skrótów (stosuj dokładnie):
-  - następna / kolejna karta w przeglądarce -> `ctrl+tab`
-  - poprzednia karta w przeglądarce -> `ctrl+shift+tab`
+  - następna / kolejna karta lub zakładka w przeglądarce -> `ctrl+tab`
+  - poprzednia karta / zakładka w przeglądarce -> `ctrl+shift+tab`
+  - zakładka / karta numer 1..9 (np. "zakładka nr 1", "druga karta") -> `ctrl+1` .. `ctrl+9`
+  - wróć do poprzedniego / tamtego okna -> `alt+tab`
   - powiększ / większa czcionka / przybliż -> `ctrl+plus`
   - pomniejsz / mniejsza czcionka / oddal -> `ctrl+minus`
   - resetuj powiększenie -> `ctrl+0`
@@ -84,6 +86,15 @@ def _build_json_schema(
                 "tab",
                 "ctrl+tab",
                 "ctrl+shift+tab",
+                "ctrl+1",
+                "ctrl+2",
+                "ctrl+3",
+                "ctrl+4",
+                "ctrl+5",
+                "ctrl+6",
+                "ctrl+7",
+                "ctrl+8",
+                "ctrl+9",
                 "ctrl+plus",
                 "ctrl+minus",
                 "ctrl+0",
