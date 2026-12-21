@@ -188,7 +188,34 @@ def match_fast_path(command: str) -> RouteDecision | None:
     ):
         return None
 
-    # 0b. Deterministic allowlisted app open / focus ("otwórz Excela", "otwórz Excela, zobaczmy...")
+    # 0b. New document / Save document shortcuts (e.g. "otwórz nowy dokument", "pusty dokument", "zapisz dokument")
+    if re.match(
+        r"^(?:(?:otworz|otworzyc|utworz|utworzyc|stworz|stworzyc|zrob|zrobic|zaloz|nowy|pusty)\s+)*"
+        r"(?:nowy dokument|pusty dokument|nowy plik|new document|blank document)(?:\b|$)",
+        cleaned,
+    ) or cleaned in {"utworz dokument", "stworz dokument", "utworzyc dokument", "stworzyc dokument"}:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason="New document (Ctrl+N)",
+            actions=[Action(type="send_key", key="ctrl+n")],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
+    if cleaned in {"zapisz plik", "zapisz dokument", "save file", "save document"}:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason="Save document (Ctrl+S)",
+            actions=[Action(type="send_key", key="ctrl+s")],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
+    # 0c. Deterministic allowlisted app open / focus ("otwórz Excela", "otwórz Excela, zobaczmy...")
     m_app = LAUNCH_APP_RE.match(cleaned)
     if m_app:
         target_name = m_app.group(1).strip()

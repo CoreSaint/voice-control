@@ -142,6 +142,8 @@ def action_to_polish_phrase(actions: list[Action]) -> str:
             "page_up": "W górę",
             "space": "Pauza",
             "media_play_pause": "Odtwarzanie",
+            "ctrl+n": "Nowy dokument",
+            "ctrl+s": "Zapisano",
             "ctrl+w": "Zamykam zakładkę",
         }
         return key_phrases.get(k, "Gotowe")

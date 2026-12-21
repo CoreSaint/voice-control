@@ -192,3 +192,11 @@ def test_fast_path_launch_popular_apps(phrase: str, expected_app: str) -> None:
     assert len(d.actions) == 1
     assert d.actions[0].type == "launch_app"
     assert d.actions[0].app == expected_app
+
+
+def test_fast_path_new_and_save_document() -> None:
+    for phrase in ("otwórz nowy dokument.", "pusty dokument", "utwórz nowy dokument", "new document"):
+        d = match_fast_path(phrase)
+        assert d is not None and d.actions[0].key == "ctrl+n", phrase
+    s = match_fast_path("zapisz dokument")
+    assert s is not None and s.actions[0].key == "ctrl+s"

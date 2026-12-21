@@ -69,6 +69,8 @@ HYPR_KEY_MAP: dict[str, tuple[str, str]] = {
     "ctrl+minus": ("CTRL", "minus"),
     "ctrl+0": ("CTRL", "0"),
     "ctrl+l": ("CTRL", "l"),
+    "ctrl+n": ("CTRL", "n"),
+    "ctrl+s": ("CTRL", "s"),
     "ctrl+w": ("CTRL", "w"),
     "alt+tab": ("ALT", "Tab"),
     "super+f": ("SUPER", "f"),

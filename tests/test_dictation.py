@@ -16,6 +16,8 @@ def test_dictation_start_variants() -> None:
         "tryb dyktowania",
         "dyktowanie",
         "zacznij pisać",
+        "zapisz tekst...",
+        "zapisuj tekst",
         "start dictation",
     ]:
         assert match_dictation_start(phrase) is True, phrase
@@ -33,6 +35,8 @@ def test_dictation_stop_variants_with_and_without_trigger() -> None:
         "zatrzymaj dyktowanie",
         "Dell, koniec dyktowania",
         "Del zakończ dyktowanie proszę",
+        "Koniec zapisów",
+        "koniec zapisu",
         "stop dictation",
     ]:
         assert match_dictation_stop(phrase) is True, phrase

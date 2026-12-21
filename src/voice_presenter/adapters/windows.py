@@ -79,6 +79,8 @@ WIN_KEY_MAP: dict[str, tuple[list[int], int]] = {
     "ctrl+minus": ([VK_CONTROL], 0xBD),  # VK_OEM_MINUS
     "ctrl+0": ([VK_CONTROL], 0x30),
     "ctrl+l": ([VK_CONTROL], 0x4C),
+    "ctrl+n": ([VK_CONTROL], 0x4E),
+    "ctrl+s": ([VK_CONTROL], 0x53),
     "ctrl+w": ([VK_CONTROL], 0x57),
     "alt+tab": ([VK_MENU], 0x09),
     "super+f": ([VK_LWIN], 0x46),
