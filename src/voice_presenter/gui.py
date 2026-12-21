@@ -516,6 +516,19 @@ class PresenterGUI:
             if self._stop_event.is_set():
                 return
 
+            stt_label = getattr(stt, "resolved_model", self.cfg.stt.model)
+            stt_dev = getattr(stt, "resolved_device", self.cfg.stt.device)
+            logger.info(
+                "SESSION START | adapter=%s | stt=%s(%s) | llm=%s (%s) | mode=%s | dry_run=%s",
+                adapter.name,
+                stt_label,
+                stt_dev,
+                self.cfg.router.llm_model,
+                llm_msg,
+                self.cfg.trigger.mode,
+                self.cfg.general.dry_run,
+            )
+
             history: deque[str] = deque(maxlen=max(1, self.cfg.router.context_window_size))
             self._ready = True
             if self._paused_event.is_set():
@@ -539,7 +552,9 @@ class PresenterGUI:
                         if self._stop_event.is_set():
                             break
                         self._ui_queue.put(("status", ("● Rozpoznawanie…", "#38bdf8")))
+                        t_stt = time.perf_counter()
                         transcript = stt.transcribe(audio, sample_rate=self.cfg.audio.sample_rate)
+                        stt_ms = (time.perf_counter() - t_stt) * 1000.0
                         if not transcript:
                             if not self._paused_event.is_set():
                                 self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
@@ -555,6 +570,12 @@ class PresenterGUI:
                         trig = gate.check(transcript)
                         if not trig.triggered:
                             history.append(transcript)
+                            logger.info(
+                                "IGNORED | stt=%.0fms | mode=%s | text=%r",
+                                stt_ms,
+                                trigger_cfg.mode,
+                                transcript,
+                            )
                             self._ui_queue.put(
                                 ("action", ("(zwykła mowa — pominięto)", "#9ca3af"))
                             )
@@ -562,6 +583,12 @@ class PresenterGUI:
                                 self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
                             continue
 
+                        logger.info(
+                            "TRIGGERED | stt=%.0fms | match=%s | cmd=%r",
+                            stt_ms,
+                            trig.matched_trigger,
+                            trig.command,
+                        )
                         try:
                             windows = adapter.list_windows()
                             decision = router.route(
@@ -572,8 +599,23 @@ class PresenterGUI:
                             if result.executed:
                                 prefix = "[TEST] " if result.dry_run else "✓ "
                                 msg = f"{prefix}{', '.join(result.summary)} ({decision.latency_ms:.0f} ms)"
+                                logger.info(
+                                    "EXECUTED | dry_run=%s | source=%s | route=%.0fms | conf=%.2f | actions=%s",
+                                    result.dry_run,
+                                    decision.source,
+                                    decision.latency_ms,
+                                    decision.confidence,
+                                    result.summary,
+                                )
                                 self._ui_queue.put(("action", (msg, "#22c55e")))
                             else:
+                                logger.info(
+                                    "SKIPPED | source=%s | route=%.0fms | conf=%.2f | reason=%s",
+                                    decision.source,
+                                    decision.latency_ms,
+                                    decision.confidence,
+                                    result.skipped_reason,
+                                )
                                 self._ui_queue.put(
                                     ("action", (f"Pominięto: {result.skipped_reason}", "#f59e0b"))
                                 )
@@ -595,6 +637,7 @@ class PresenterGUI:
             self._ui_queue.put(("status", ("✖ Błąd uruchamiania", "#ef4444")))
             self._ui_queue.put(("action", (str(exc), "#ef4444")))
         finally:
+            logger.info("SESSION STOP")
             if router is not None:
                 router.close()
             if stt is not None:
