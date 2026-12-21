@@ -210,7 +210,7 @@ def match_fast_path(command: str) -> RouteDecision | None:
 
     if re.match(
         r"^(?:(?:otworz|otworzyc|utworz|utworzyc|stworz|stworzyc|zrob|zrobic|zaloz|nowy|pusty)\s+)*"
-        r"(?:nowy dokument|pusty dokument|nowy plik|new document|blank document)(?:\b|$)",
+        r"(?:nowy dokument\w*|nowego dokument\w*|pusty dokument\w*|nowy plik\w*|new document|blank document)(?:\b|$)",
         cleaned,
     ) or cleaned in {"utworz dokument", "stworz dokument", "utworzyc dokument", "stworzyc dokument"}:
         return RouteDecision(
