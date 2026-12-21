@@ -210,10 +210,48 @@ class PresenterGUI:
         self.llm_status_lbl.pack(side="right")
 
         self.meter_canvas = tk.Canvas(
-            meter_card, height=12, bg="#374151", highlightthickness=0, bd=0
+            meter_card, height=14, bg="#374151", highlightthickness=0, bd=0
         )
         self.meter_canvas.pack(fill="x", pady=(6, 0))
-        self.meter_bar = self.meter_canvas.create_rectangle(0, 0, 0, 12, fill="#22c55e", width=0)
+        self.meter_bar = self.meter_canvas.create_rectangle(0, 0, 0, 14, fill="#22c55e", width=0)
+        self.meter_thresh_line = self.meter_canvas.create_line(
+            0, 0, 0, 14, fill="#fbbf24", width=2
+        )
+
+        # Sensitivity slider (lets user tune mic threshold live for any room)
+        sens_row = tk.Frame(meter_card, bg=card)
+        sens_row.pack(fill="x", pady=(6, 0))
+        tk.Label(
+            sens_row,
+            text="Próg głosu (żółta kreska):",
+            font=("Sans", 8),
+            fg=muted,
+            bg=card,
+        ).pack(side="left")
+        self.thresh_val_lbl = tk.Label(
+            sens_row,
+            text=f"{self.cfg.audio.vad_rms_threshold:.3f}",
+            font=("Sans", 8),
+            fg=muted,
+            bg=card,
+        )
+        self.thresh_val_lbl.pack(side="right")
+        self.thresh_scale = tk.Scale(
+            meter_card,
+            from_=0.005,
+            to=0.120,
+            resolution=0.005,
+            orient="horizontal",
+            showvalue=False,
+            bg=card,
+            fg=fg,
+            troughcolor="#374151",
+            highlightthickness=0,
+            bd=0,
+            command=self._on_thresh_change,
+        )
+        self.thresh_scale.set(self.cfg.audio.vad_rms_threshold)
+        self.thresh_scale.pack(fill="x")
 
         # Settings card (Mode + Dry-run)
         opts_card = tk.Frame(main, bg=card, padx=12, pady=10)
@@ -314,6 +352,12 @@ class PresenterGUI:
         with self._lock:
             self.cfg.general.dry_run = bool(self.dry_run_var.get())
 
+    def _on_thresh_change(self, val: str) -> None:
+        new_val = float(val)
+        self.thresh_val_lbl.configure(text=f"{new_val:.3f}")
+        with self._lock:
+            self.cfg.audio.vad_rms_threshold = new_val
+
     def _start_worker(self) -> None:
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
@@ -352,8 +396,8 @@ class PresenterGUI:
             history: deque[str] = deque(maxlen=max(1, self.cfg.router.context_window_size))
             self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
 
-            def _on_level(rms: float) -> None:
-                self._ui_queue.put(("level", rms))
+            def _on_level(rms: float, eff_thresh: float) -> None:
+                self._ui_queue.put(("level", (rms, eff_thresh)))
 
             try:
                 for audio in capture.iter_utterances(
@@ -426,12 +470,15 @@ class PresenterGUI:
                 text, color = payload  # type: ignore[misc]
                 self.llm_status_lbl.configure(text=text, fg=color)
             elif kind == "level":
-                rms = float(payload)  # type: ignore[arg-type]
+                rms, eff_thresh = payload  # type: ignore[misc]
                 width = max(1, self.meter_canvas.winfo_width())
-                ratio = min(1.0, rms / max(0.001, self.cfg.audio.vad_rms_threshold * 4.0))
-                bar_color = "#22c55e" if rms >= self.cfg.audio.vad_rms_threshold else "#64748b"
-                self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 12)
+                scale_max = max(0.12, eff_thresh * 2.5)
+                ratio = min(1.0, float(rms) / scale_max)
+                thresh_x = int(width * min(1.0, float(eff_thresh) / scale_max))
+                bar_color = "#22c55e" if float(rms) >= float(eff_thresh) else "#64748b"
+                self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 14)
                 self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
+                self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 14)
             elif kind == "heard":
                 self.heard_lbl.configure(text=f'Usłyszano: "{payload}"')
             elif kind == "action":

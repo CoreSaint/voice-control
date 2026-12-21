@@ -51,7 +51,18 @@ class FasterWhisperSTT(STTBackend):
         if compute_type == "auto":
             compute_type = "float16" if device == "cuda" else "int8"
 
-        self._model = WhisperModel(config.model, device=device, compute_type=compute_type)
+        model_name = config.model
+        if model_name == "auto":
+            model_name = "large-v3-turbo" if device == "cuda" else "small"
+
+        self.resolved_model = model_name
+        self.resolved_device = device
+        self._model = WhisperModel(
+            model_name,
+            device=device,
+            compute_type=compute_type,
+            cpu_threads=config.cpu_threads if device == "cpu" else 0,
+        )
 
     @staticmethod
     def _detect_device() -> str:

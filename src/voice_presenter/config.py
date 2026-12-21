@@ -48,18 +48,21 @@ class TriggerConfig(BaseModel):
 class AudioConfig(BaseModel):
     device: str = ""
     sample_rate: int = 16000
-    vad_rms_threshold: float = 0.015
-    silence_duration_s: float = 0.65
-    min_speech_s: float = 0.35
-    max_speech_s: float = 8.0
+    vad_rms_threshold: float = 0.025
+    adaptive_vad: bool = True
+    silence_duration_s: float = 0.55
+    min_speech_s: float = 0.30
+    max_speech_s: float = 5.0
     pre_roll_s: float = 0.3
 
 
 class STTConfig(BaseModel):
     backend: Literal["faster_whisper", "openai_api"] = "faster_whisper"
-    model: str = "large-v3-turbo"
+    # "auto" picks large-v3-turbo on CUDA GPUs and fast multilingual "small" on CPU
+    model: str = "auto"
     device: str = "auto"
     compute_type: str = "auto"
+    cpu_threads: int = 8
     initial_prompt: str = (
         "Komputer, asystent, następny slajd, kolejny slajd, poprzedni slajd, "
         "cofnij slajd, pierwszy slajd, ostatni slajd, przełącz na przeglądarkę, "

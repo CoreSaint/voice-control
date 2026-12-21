@@ -82,5 +82,5 @@ def test_load_example_config() -> None:
     example = Path(__file__).resolve().parent.parent / "config.example.toml"
     cfg = load_config(example)
     assert cfg.general.language == "pl"
-    assert cfg.stt.model == "large-v3-turbo"
+    assert cfg.stt.model == "auto"
     assert cfg.router.llm_model == "gemma4:e4b"

@@ -1,8 +1,9 @@
-"""Cross-platform microphone capture (PipeWire on Linux, WASAPI on Windows) with VAD."""
+"""Cross-platform microphone capture (PipeWire on Linux, WASAPI on Windows) with adaptive VAD."""
 
 from __future__ import annotations
 
 import queue
+import threading
 from collections import deque
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -49,15 +50,28 @@ def resolve_device(device_spec: str) -> int | None:
 
 
 class UtteranceCapture:
-    """Streams microphone frames and yields segmented speech utterances as 16kHz float32 arrays."""
+    """Streams microphone frames on a dedicated thread and yields speech segments.
+
+    Separating capture from consumer processing ensures:
+    - Live microphone level callbacks NEVER freeze during Whisper/LLM inference.
+    - Adaptive ambient noise-floor tracking prevents constant false triggers in noisy rooms.
+    - Stale utterances are dropped instead of building up a lag backlog.
+    """
 
     def __init__(self, config: AudioConfig) -> None:
         self.config = config
         self.frame_samples = int(config.sample_rate * FRAME_DURATION_S)
+        self.noise_floor: float = 0.0
 
     @staticmethod
     def _rms(frame: np.ndarray) -> float:
         return float(np.sqrt(np.mean(np.square(frame, dtype=np.float32)) + 1e-12))
+
+    def effective_threshold(self) -> float:
+        """Dynamic threshold staying safely above ambient room noise."""
+        if not self.config.adaptive_vad:
+            return self.config.vad_rms_threshold
+        return max(self.config.vad_rms_threshold, self.noise_floor * 2.4)
 
     def iter_utterances(
         self,
@@ -65,109 +79,153 @@ class UtteranceCapture:
         is_paused: Callable[[], bool] | None = None,
         wake_detector: Any | None = None,
         on_wake: Callable[[float], None] | None = None,
-        on_level: Callable[[float], None] | None = None,
+        on_level: Callable[[float, float], None] | None = None,
     ) -> Iterator[np.ndarray]:
-        """Yield speech segments.
+        """Yield speech segments as 16kHz float32 arrays while capturing asynchronously."""
+        utterance_q: queue.Queue[np.ndarray] = queue.Queue(maxsize=2)
+        error_holder: list[BaseException] = []
+        local_stop = threading.Event()
 
-        If `wake_detector` is supplied, audio stays idle until the wake word fires, then
-        captures the single command utterance immediately following it.
-        """
-        audio_q: queue.Queue[np.ndarray] = queue.Queue(maxsize=200)
-        device_idx = resolve_device(self.config.device)
+        def _should_stop() -> bool:
+            return local_stop.is_set() or bool(stop_check and stop_check())
 
-        def _callback(indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
-            del frames, time_info, status
+        def _capture_thread() -> None:
+            audio_q: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
             try:
-                audio_q.put_nowait(indata[:, 0].copy())
-            except queue.Full:
-                pass
+                device_idx = resolve_device(self.config.device)
 
-        pre_roll_frames = max(1, int(self.config.pre_roll_s / FRAME_DURATION_S))
-        silence_limit = max(1, int(self.config.silence_duration_s / FRAME_DURATION_S))
-        min_speech_frames = max(1, int(self.config.min_speech_s / FRAME_DURATION_S))
-        max_speech_frames = max(10, int(self.config.max_speech_s / FRAME_DURATION_S))
-        wake_listen_timeout = max(15, int(4.5 / FRAME_DURATION_S))
+                def _callback(
+                    indata: np.ndarray, frames: int, time_info: Any, status: Any
+                ) -> None:
+                    del frames, time_info, status
+                    try:
+                        audio_q.put_nowait(indata[:, 0].copy())
+                    except queue.Full:
+                        pass
 
-        pre_roll: deque[np.ndarray] = deque(maxlen=pre_roll_frames)
-        recording: list[np.ndarray] = []
-        in_speech = False
-        silent_frames = 0
-        speech_frames = 0
-        armed = wake_detector is None
-        armed_wait_frames = 0
+                pre_roll_frames = max(1, int(self.config.pre_roll_s / FRAME_DURATION_S))
+                silence_limit = max(1, int(self.config.silence_duration_s / FRAME_DURATION_S))
+                min_speech_frames = max(1, int(self.config.min_speech_s / FRAME_DURATION_S))
+                max_speech_frames = max(10, int(self.config.max_speech_s / FRAME_DURATION_S))
+                wake_listen_timeout = max(15, int(4.5 / FRAME_DURATION_S))
 
-        with sd.InputStream(
-            device=device_idx,
-            samplerate=self.config.sample_rate,
-            channels=1,
-            dtype="float32",
-            blocksize=self.frame_samples,
-            callback=_callback,
-        ):
-            while not (stop_check and stop_check()):
+                pre_roll: deque[np.ndarray] = deque(maxlen=pre_roll_frames)
+                recording: list[np.ndarray] = []
+                in_speech = False
+                silent_frames = 0
+                speech_frames = 0
+                armed = wake_detector is None
+                armed_wait_frames = 0
+                calib_samples: list[float] = []
+
+                with sd.InputStream(
+                    device=device_idx,
+                    samplerate=self.config.sample_rate,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=self.frame_samples,
+                    callback=_callback,
+                ):
+                    while not _should_stop():
+                        try:
+                            frame = audio_q.get(timeout=0.15)
+                        except queue.Empty:
+                            continue
+
+                        if is_paused and is_paused():
+                            if in_speech:
+                                recording = []
+                                in_speech = False
+                                silent_frames = 0
+                                speech_frames = 0
+                            if on_level:
+                                on_level(0.0, self.effective_threshold())
+                            continue
+
+                        rms = self._rms(frame)
+
+                        # Quick 0.5s startup ambient calibration (6 frames)
+                        if self.config.adaptive_vad and len(calib_samples) < 6:
+                            calib_samples.append(rms)
+                            self.noise_floor = float(np.median(calib_samples))
+                            if on_level:
+                                on_level(rms, self.effective_threshold())
+                            continue
+
+                        thresh = self.effective_threshold()
+                        if on_level:
+                            on_level(rms, thresh)
+
+                        if not armed and wake_detector is not None:
+                            detected, score = wake_detector.process_frame(frame)
+                            if detected:
+                                armed = True
+                                armed_wait_frames = 0
+                                recording.clear()
+                                pre_roll.clear()
+                                in_speech = False
+                                silent_frames = 0
+                                speech_frames = 0
+                                if on_wake:
+                                    on_wake(score)
+                            continue
+
+                        is_voice = rms >= thresh
+
+                        if not in_speech:
+                            # Slowly adapt noise floor downward/upward during quiet periods
+                            if self.config.adaptive_vad and not is_voice:
+                                self.noise_floor = 0.96 * self.noise_floor + 0.04 * rms
+                            pre_roll.append(frame)
+                            if is_voice:
+                                in_speech = True
+                                recording = list(pre_roll)
+                                speech_frames = 1
+                                silent_frames = 0
+                            elif wake_detector is not None:
+                                armed_wait_frames += 1
+                                if armed_wait_frames >= wake_listen_timeout:
+                                    armed = False
+                        else:
+                            recording.append(frame)
+                            if is_voice:
+                                speech_frames += 1
+                                silent_frames = 0
+                            else:
+                                silent_frames += 1
+
+                            done_by_silence = silent_frames >= silence_limit
+                            done_by_cap = len(recording) >= max_speech_frames
+                            if done_by_silence or done_by_cap:
+                                if speech_frames >= min_speech_frames:
+                                    clip = np.concatenate(recording)
+                                    # Keep only latest utterance; drop stale backlog to prevent lag
+                                    if utterance_q.full():
+                                        try:
+                                            utterance_q.get_nowait()
+                                        except queue.Empty:
+                                            pass
+                                    utterance_q.put_nowait(clip)
+                                recording = []
+                                in_speech = False
+                                silent_frames = 0
+                                speech_frames = 0
+                                if wake_detector is not None:
+                                    armed = False
+                                    armed_wait_frames = 0
+            except BaseException as exc:  # noqa: BLE001 — propagate worker stream failure to caller
+                error_holder.append(exc)
+
+        thread = threading.Thread(target=_capture_thread, name="vp-audio-capture", daemon=True)
+        thread.start()
+        try:
+            while not _should_stop():
+                if error_holder:
+                    raise error_holder[0]
                 try:
-                    frame = audio_q.get(timeout=0.2)
+                    yield utterance_q.get(timeout=0.15)
                 except queue.Empty:
                     continue
-
-                if is_paused and is_paused():
-                    if in_speech:
-                        recording = []
-                        in_speech = False
-                        silent_frames = 0
-                        speech_frames = 0
-                    if on_level:
-                        on_level(0.0)
-                    continue
-
-                rms = self._rms(frame)
-                if on_level:
-                    on_level(rms)
-
-                if not armed and wake_detector is not None:
-                    detected, score = wake_detector.process_frame(frame)
-                    if detected:
-                        armed = True
-                        armed_wait_frames = 0
-                        recording.clear()
-                        pre_roll.clear()
-                        in_speech = False
-                        silent_frames = 0
-                        speech_frames = 0
-                        if on_wake:
-                            on_wake(score)
-                    continue
-
-                is_voice = rms >= self.config.vad_rms_threshold
-
-                if not in_speech:
-                    pre_roll.append(frame)
-                    if is_voice:
-                        in_speech = True
-                        recording = list(pre_roll)
-                        speech_frames = 1
-                        silent_frames = 0
-                    elif wake_detector is not None:
-                        armed_wait_frames += 1
-                        if armed_wait_frames >= wake_listen_timeout:
-                            armed = False
-                else:
-                    recording.append(frame)
-                    if is_voice:
-                        speech_frames += 1
-                        silent_frames = 0
-                    else:
-                        silent_frames += 1
-
-                    done_by_silence = silent_frames >= silence_limit
-                    done_by_cap = len(recording) >= max_speech_frames
-                    if done_by_silence or done_by_cap:
-                        if speech_frames >= min_speech_frames:
-                            yield np.concatenate(recording)
-                        recording = []
-                        in_speech = False
-                        silent_frames = 0
-                        speech_frames = 0
-                        if wake_detector is not None:
-                            armed = False
-                            armed_wait_frames = 0
+        finally:
+            local_stop.set()
+            thread.join(timeout=1.0)

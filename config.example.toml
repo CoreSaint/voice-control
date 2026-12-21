@@ -41,14 +41,15 @@ wakeword_threshold = 0.5
 # Audio input device index or substring match (empty = system default microphone)
 device = ""
 sample_rate = 16000
-# Energy VAD threshold (RMS, 0.005–0.04 depending on mic gain and room noise)
-vad_rms_threshold = 0.015
+# Minimum RMS threshold; adaptive_vad raises it automatically above ambient room noise
+vad_rms_threshold = 0.025
+adaptive_vad = true
 # Seconds of silence that end a spoken utterance
-silence_duration_s = 0.65
+silence_duration_s = 0.55
 # Ignore very short noises/clicks shorter than this
-min_speech_s = 0.35
-# Hard cap per captured utterance
-max_speech_s = 8.0
+min_speech_s = 0.30
+# Hard cap per captured utterance (commands are short!)
+max_speech_s = 5.0
 # Pre-roll audio kept before VAD triggers so the first syllable is not clipped
 pre_roll_s = 0.3
 
@@ -58,11 +59,13 @@ pre_roll_s = 0.3
 #   "openai_api"     -> remote/local Whisper HTTP server (/v1/audio/transcriptions)
 backend = "faster_whisper"
 
-# For Polish on 16–32 GB RAM: "large-v3-turbo" (best accuracy/speed) or "medium" (lighter CPU)
-model = "large-v3-turbo"
+# "auto" selects "large-v3-turbo" on CUDA GPUs (~0.25s) and fast multilingual "small" on CPU (~0.5s).
+# You can also force "small", "medium", or "large-v3-turbo".
+model = "auto"
 # "auto" picks CUDA when available, otherwise CPU int8
 device = "auto"
 compute_type = "auto"
+cpu_threads = 8
 
 # Polish vocabulary hint dramatically improves short command recognition
 initial_prompt = "Komputer, asystent, następny slajd, kolejny slajd, poprzedni slajd, cofnij slajd, pierwszy slajd, ostatni slajd, przełącz na przeglądarkę, przełącz na prezentację, pełny ekran, wyjdź z prezentacji, powiększ, pomniejsz, wycisz, głośniej, ciszej, pulpit."

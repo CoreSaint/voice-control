@@ -31,9 +31,9 @@ if (-not (Test-Path "config.toml")) {
     Write-Host "[3/5] Zachowano istniejacy config.toml." -ForegroundColor Green
 }
 
-# 4. Pre-download Polish Whisper large-v3-turbo so first launch is instant
-Write-Host "[4/5] Pobieranie polskiego modelu mowy Whisper (large-v3-turbo, ~800 MB)..." -ForegroundColor Cyan
-uv run python -c "from voice_presenter.audio.stt import FasterWhisperSTT; from voice_presenter.config import STTConfig; FasterWhisperSTT(STTConfig(model='large-v3-turbo'), language='pl'); print('Whisper OK')"
+# 4. Pre-download Polish Whisper model (auto: large-v3-turbo on CUDA GPU, fast small on CPU)
+Write-Host "[4/5] Pobieranie polskiego modelu mowy Whisper (auto: GPU large-v3-turbo / CPU small)..." -ForegroundColor Cyan
+uv run python -c "from voice_presenter.audio.stt import FasterWhisperSTT; from voice_presenter.config import STTConfig; s = FasterWhisperSTT(STTConfig(model='auto'), language='pl'); print('Whisper OK:', s.resolved_model, s.resolved_device)"
 
 # 5. Ollama + Gemma 4 E4B check
 if (Get-Command ollama -ErrorAction SilentlyContinue) {
