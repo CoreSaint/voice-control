@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 ActionType = Literal[
     "focus_window",
+    "launch_app",
     "switch_workspace",
     "send_key",
     "type_text",
@@ -63,6 +64,13 @@ class Action(BaseModel):
     target_window_id: str | None = Field(
         default=None,
         description="Exact window id from the open window list, or null for the active window.",
+    )
+    app: str | None = Field(
+        default=None,
+        description=(
+            "Allowlisted application key for launch_app: word, excel, powerpoint, chrome, "
+            "edge, browser, calculator, notepad, explorer, outlook, paint, pdf."
+        ),
     )
     key: str | None = Field(
         default=None,

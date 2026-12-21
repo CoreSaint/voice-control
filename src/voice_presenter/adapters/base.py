@@ -2,10 +2,81 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import shutil
+import subprocess
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from voice_presenter.models import AudioAction, PptCommand, WindowInfo
+
+logger = logging.getLogger(__name__)
+
+# Allowlisted applications: canonical key -> (window match tokens, Windows ShellExecute targets, Linux commands)
+ALLOWED_APPS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[list[str], ...]]] = {
+    "word": (
+        ("winword", "microsoft word", "libreoffice writer"),
+        ("winword",),
+        (["libreoffice", "--writer"],),
+    ),
+    "excel": (
+        ("excel", "libreoffice calc"),
+        ("excel",),
+        (["libreoffice", "--calc"],),
+    ),
+    "powerpoint": (
+        ("powerpnt", "powerpoint", "libreoffice impress"),
+        ("powerpnt",),
+        (["libreoffice", "--impress"],),
+    ),
+    "chrome": (
+        ("chrome", "chromium"),
+        ("chrome",),
+        (["google-chrome"], ["chromium"], ["chromium-browser"]),
+    ),
+    "edge": (
+        ("msedge", "microsoft edge"),
+        ("msedge",),
+        (["microsoft-edge"],),
+    ),
+    "browser": (
+        ("chrome", "msedge", "firefox", "brave", "opera", "chromium"),
+        ("chrome", "msedge"),
+        (["google-chrome"], ["chromium"], ["firefox"]),
+    ),
+    "calculator": (
+        ("calculator", "kalkulator", "calc"),
+        ("calc",),
+        (["gnome-calculator"], ["kcalc"], ["qalculate-gtk"]),
+    ),
+    "notepad": (
+        ("notepad", "notatnik"),
+        ("notepad",),
+        (["gedit"], ["kate"], ["mousepad"]),
+    ),
+    "explorer": (
+        ("explorer", "eksplorator", "nautilus", "dolphin", "thunar"),
+        ("explorer",),
+        (["nautilus"], ["dolphin"], ["thunar"]),
+    ),
+    "outlook": (
+        ("outlook", "thunderbird", "poczta", "mail"),
+        ("outlook", "mailto:"),
+        (["thunderbird"],),
+    ),
+    "paint": (
+        ("mspaint", "paint"),
+        ("mspaint",),
+        (["kolourpaint"], ["gimp"]),
+    ),
+    "pdf": (
+        ("acrobat", "acrord32", "foxit", "sumatrapdf", "evince", "okular", ".pdf"),
+        ("Acrobat", "AcroRd32"),
+        (["evince"], ["okular"]),
+    ),
+}
 
 
 class OSAdapter(ABC):
@@ -75,6 +146,46 @@ class OSAdapter(ABC):
     def notify(self, title: str, message: str) -> None:
         """Show a non-blocking desktop notification (no-op by default)."""
 
+    def launch_app(self, app: str) -> None:
+        """Focus an allowlisted app if already open, otherwise launch it safely."""
+        spec = ALLOWED_APPS.get(app.lower())
+        if spec is None:
+            raise ValueError(f"Application {app!r} is not in the allowlist.")
+        match_tokens, win_targets, linux_cmds = spec
+
+        # 1. If already open, bring existing window to front instead of spawning duplicates
+        try:
+            for w in self.list_windows():
+                hay = f"{w.app} {w.title}".lower()
+                if any(tok in hay for tok in match_tokens):
+                    self.focus_window(w.id)
+                    return
+        except Exception as exc:  # noqa: BLE001 — fall through to launch if window list fails
+            logger.debug("Window lookup before launch_app(%s) failed: %s", app, exc)
+
+        # 2. Launch via OS-safe allowlisted command
+        if sys.platform == "win32":
+            last_err: Exception | None = None
+            for target in win_targets:
+                try:
+                    os.startfile(target)  # type: ignore[attr-defined]
+                    return
+                except OSError as exc:
+                    last_err = exc
+            if last_err is not None:
+                raise RuntimeError(f"Could not launch {app}: {last_err}") from last_err
+        else:
+            for cmd in linux_cmds:
+                if shutil.which(cmd[0]):
+                    subprocess.Popen(
+                        cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                    return
+            raise RuntimeError(f"Could not find installed Linux app for {app!r}.")
+
     def health_check(self) -> dict[str, str]:
         """Return diagnostic checks for `voice-presenter doctor`."""
         return {"adapter": self.name}
@@ -96,6 +207,9 @@ class MockOSAdapter(OSAdapter):
 
     def focus_window(self, window_id: str) -> None:
         self.events.append(("focus_window", window_id))
+
+    def launch_app(self, app: str) -> None:
+        self.events.append(("launch_app", app))
 
     def switch_workspace(self, workspace: int) -> None:
         self.events.append(("switch_workspace", workspace))

@@ -67,6 +67,7 @@ class ActionExecutor:
                 # Let newly focused windows/workspaces settle before delivering chained shortcuts
                 if idx + 1 < len(valid_actions) and action.type in {
                     "focus_window",
+                    "launch_app",
                     "switch_workspace",
                 }:
                     time.sleep(0.15)
@@ -87,6 +88,8 @@ class ActionExecutor:
     def _run_action(self, action: Action) -> None:
         if action.type == "focus_window" and action.target_window_id:
             self.adapter.focus_window(action.target_window_id)
+        elif action.type == "launch_app" and action.app:
+            self.adapter.launch_app(action.app)
         elif action.type == "switch_workspace" and action.workspace is not None:
             self.adapter.switch_workspace(action.workspace)
         elif action.type == "send_key" and action.key:
@@ -114,6 +117,8 @@ class ActionExecutor:
     def _describe(action: Action) -> str:
         if action.type == "focus_window" and action.target_window_id:
             return f"focus_window({action.target_window_id})"
+        if action.type == "launch_app" and action.app:
+            return f"launch_app({action.app})"
         if action.type == "switch_workspace" and action.workspace is not None:
             return f"switch_workspace({action.workspace})"
         if action.type == "send_key" and action.key:

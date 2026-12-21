@@ -71,6 +71,68 @@ def normalize_text(text: str) -> str:
     return s
 
 
+# Popular desktop apps for <1 ms deterministic open/focus (Polish declensions + English)
+APP_ALIASES: dict[str, str] = {
+    "word": "word",
+    "worda": "word",
+    "microsoft word": "word",
+    "ms word": "word",
+    "edytor tekstu": "word",
+    "excel": "excel",
+    "excela": "excel",
+    "eksel": "excel",
+    "eksela": "excel",
+    "microsoft excel": "excel",
+    "arkusz": "excel",
+    "arkusz kalkulacyjny": "excel",
+    "powerpoint": "powerpoint",
+    "powerpointa": "powerpoint",
+    "power point": "powerpoint",
+    "power pointa": "powerpoint",
+    "prezentacje": "powerpoint",
+    "prezentacja": "powerpoint",
+    "chrome": "chrome",
+    "chroma": "chrome",
+    "chrom": "chrome",
+    "google chrome": "chrome",
+    "edge": "edge",
+    "edga": "edge",
+    "microsoft edge": "edge",
+    "przegladarke": "browser",
+    "przegladarka": "browser",
+    "internet": "browser",
+    "browser": "browser",
+    "kalkulator": "calculator",
+    "calculator": "calculator",
+    "calc": "calculator",
+    "notatnik": "notepad",
+    "notepad": "notepad",
+    "eksplorator": "explorer",
+    "eksplorator plikow": "explorer",
+    "pliki": "explorer",
+    "moj komputer": "explorer",
+    "ten komputer": "explorer",
+    "explorer": "explorer",
+    "outlook": "outlook",
+    "outlooka": "outlook",
+    "poczte": "outlook",
+    "poczta": "outlook",
+    "mail": "outlook",
+    "maila": "outlook",
+    "paint": "paint",
+    "painta": "paint",
+    "pdf": "pdf",
+    "adobe": "pdf",
+    "acrobat": "pdf",
+    "adobe reader": "pdf",
+}
+
+LAUNCH_APP_RE = re.compile(
+    r"^(?:otworz|uruchom|wlacz|odpal|pokaz|przelacz na|przejdz na|przejdz do|open|start|launch|show|switch to)"
+    r"(?:\s+(?:program|aplikacje|okno|mi))?\s+(.+)$"
+)
+
+
 def _parse_number(token: str) -> int | None:
     if token.isdigit():
         return int(token)
@@ -117,6 +179,21 @@ def match_fast_path(command: str) -> RouteDecision | None:
         cleaned,
     ):
         return None
+
+    # 0b. Deterministic allowlisted app open / focus ("otwórz Excela", "uruchom Worda", "pokaż przeglądarkę")
+    m_app = LAUNCH_APP_RE.fullmatch(cleaned)
+    if m_app:
+        target_name = m_app.group(1).strip()
+        if canonical_app := APP_ALIASES.get(target_name):
+            return RouteDecision(
+                should_execute=True,
+                confidence=0.98,
+                reason=f"Launch/focus {canonical_app}",
+                actions=[Action(type="launch_app", app=canonical_app)],
+                source="fast_path",
+                latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                raw_command=command,
+            )
 
     # Never greedily steal multi-step, app-targeted, or window-switching commands from the LLM router
     # (allow "pokaz slajdow" / "pokaz slajd N" / "pokaz panel N" to remain on the fast path)

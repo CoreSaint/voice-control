@@ -163,3 +163,28 @@ def test_fast_path_browser_tab_numbers() -> None:
 
     p3 = match_fast_path("Wróć panel trzy.")
     assert p3 is not None and p3.actions[0].workspace == 3
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected_app"),
+    [
+        ("otwórz Excela", "excel"),
+        ("uruchom program Word", "word"),
+        ("włącz PowerPointa", "powerpoint"),
+        ("pokaż Chrome", "chrome"),
+        ("otwórz przeglądarkę proszę", "browser"),
+        ("uruchom kalkulator", "calculator"),
+        ("otwórz notatnik", "notepad"),
+        ("pokaż pocztę", "outlook"),
+        ("otwórz eksplorator plików", "explorer"),
+        ("start excel", "excel"),
+        ("open calculator", "calculator"),
+    ],
+)
+def test_fast_path_launch_popular_apps(phrase: str, expected_app: str) -> None:
+    d = match_fast_path(phrase)
+    assert d is not None
+    assert d.source == "fast_path"
+    assert len(d.actions) == 1
+    assert d.actions[0].type == "launch_app"
+    assert d.actions[0].app == expected_app

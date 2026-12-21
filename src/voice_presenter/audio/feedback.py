@@ -95,6 +95,23 @@ def action_to_polish_phrase(actions: list[Action]) -> str:
     if primary.type == "focus_window":
         return "Przełączam okno"
 
+    if primary.type == "launch_app" and primary.app:
+        app_phrases = {
+            "word": "Otwieram Worda",
+            "excel": "Otwieram Excela",
+            "powerpoint": "Otwieram PowerPointa",
+            "chrome": "Otwieram Chrome",
+            "edge": "Otwieram Edge",
+            "browser": "Otwieram przeglądarkę",
+            "calculator": "Otwieram kalkulator",
+            "notepad": "Otwieram notatnik",
+            "explorer": "Otwieram pliki",
+            "outlook": "Otwieram pocztę",
+            "paint": "Otwieram Painta",
+            "pdf": "Otwieram PDF",
+        }
+        return app_phrases.get(primary.app, "Otwieram aplikację")
+
     if primary.type == "set_audio":
         mapping = {
             "mute": "Wyciszono",
