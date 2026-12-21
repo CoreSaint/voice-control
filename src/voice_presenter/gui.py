@@ -6,7 +6,9 @@ one big Pause/Resume button, live microphone meter, and plain-Polish status feed
 
 from __future__ import annotations
 
+import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -69,10 +71,26 @@ def _ensure_ollama_running(base_url: str) -> tuple[bool, str]:
     return False, "Brak połączenia z LLM — działają szybkie komendy slajdów"
 
 
+def _ensure_linux_display() -> None:
+    """Auto-discover XWayland DISPLAY on Linux when unset in tmux/Herdr panes."""
+    if not sys.platform.startswith("linux") or os.environ.get("DISPLAY"):
+        return
+    x11_dir = Path("/tmp/.X11-unix")
+    if not x11_dir.is_dir():
+        return
+    sockets = sorted(
+        (m.group(1) for p in x11_dir.iterdir() if (m := re.fullmatch(r"X(\d+)", p.name))),
+        key=int,
+    )
+    if sockets:
+        os.environ["DISPLAY"] = f":{sockets[0]}"
+
+
 class PresenterGUI:
     """Minimal, self-explanatory Polish control window for Voice Presenter."""
 
     def __init__(self, config_path: Path | None = None) -> None:
+        _ensure_linux_display()
         self.cfg: AppConfig = load_config(config_path)
         if self.cfg.trigger.mode not in {"presentation", "prefix"}:
             self.cfg.trigger.mode = "presentation"
