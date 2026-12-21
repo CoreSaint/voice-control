@@ -618,9 +618,9 @@ class PresenterGUI:
         import sounddevice as sd
 
         prompts = [
-            '1/3 — Powiedz głośno: "Dell, otwórz program Word i utwórz nowy dokument"',
-            '2/3 — Powiedz głośno: "Dell, pokaż przeglądarkę i otwórz kalkulator"',
-            '3/3 — Powiedz głośno: "Dell, zapisz tekst i zacznij dyktowanie"',
+            '1/3 — Przeczytaj: "Dell, otwórz program Word i nowy dokument"',
+            '2/3 — Przeczytaj: "Dell, pokaż przeglądarkę i kalkulator"',
+            '3/3 — Przeczytaj: "Dell, zapisz tekst i zacznij dyktowanie"',
         ]
         clips: list[np.ndarray] = []
         try:
@@ -632,21 +632,34 @@ class PresenterGUI:
             except Exception:  # noqa: BLE001
                 dev_sr = 16000
             sr = dev_sr if dev_sr > 0 else 16000
-            dur_s = 3.5
+            dur_s = 6.0
 
             for i, prompt in enumerate(prompts, start=1):
                 if self._stop_event.is_set():
                     return
-                self._ui_queue.put(("status", (f"🎙 Nagrywanie próbki {i}/3…", "#ef4444")))
                 self._ui_queue.put(("heard", prompt))
-                self._ui_queue.put(("action", ("Mów teraz normalnym głosem (3,5 s)…", "#fbbf24")))
-                time.sleep(0.35)
+                # Give 2 seconds to read the prompt before recording starts
+                for prep in (2, 1):
+                    if self._stop_event.is_set():
+                        return
+                    self._ui_queue.put(("status", (f"⏳ Próbka {i}/3 — przygotuj się ({prep}s)…", "#fbbf24")))
+                    self._ui_queue.put(("action", (f"Przygotuj się do przeczytania zdania {i}/3…", "#fbbf24")))
+                    time.sleep(1.0)
+
+                self._ui_queue.put(("status", (f"🔴 MÓW TERAZ — próbka {i}/3 (6 s)…", "#ef4444")))
+                self._ui_queue.put(("action", ("Mów teraz spokojnie normalnym głosem (6 s)…", "#ef4444")))
                 rec = sd.rec(int(sr * dur_s), samplerate=sr, channels=1, dtype="float32", device=device_idx)
+                for rem in range(int(dur_s), 0, -1):
+                    if self._stop_event.is_set():
+                        sd.stop()
+                        return
+                    self._ui_queue.put(("status", (f"🔴 MÓW TERAZ — próbka {i}/3 ({rem} s)…", "#ef4444")))
+                    time.sleep(1.0)
                 sd.wait()
                 clip_16k = resample_to_16k(rec[:, 0], sr, int(16000 * dur_s))
                 clips.append(clip_16k)
                 self._ui_queue.put(("action", (f"✓ Nagrano próbkę {i}/3", "#22c55e")))
-                time.sleep(0.5)
+                time.sleep(0.8)
 
             self._ui_queue.put(("status", ("● Zapisywanie wzorca głosu…", "#38bdf8")))
             self._speaker.enroll_samples(clips, sample_rate=16000)
@@ -796,7 +809,7 @@ class PresenterGUI:
                                 if not self._paused_event.is_set():
                                     self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
                                 continue
-                            logger.debug("SPEAKER_OK | spk=%.0fms | score=%.2f", spk_ms, spk_score)
+                            logger.info("SPEAKER_OK | spk=%.0fms | score=%.2f", spk_ms, spk_score)
 
                         self._ui_queue.put(("status", ("● Rozpoznawanie…", "#38bdf8")))
                         t_stt = time.perf_counter()
