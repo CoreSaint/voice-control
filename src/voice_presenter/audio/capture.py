@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import sys
 import threading
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -54,14 +55,24 @@ def resolve_device(device_spec: str) -> int | None:
 
 
 def resample_to_16k(frame: np.ndarray, src_rate: int, target_samples: int) -> np.ndarray:
-    """Linearly resample a 1D float32 frame from `src_rate` to 16 kHz."""
+    """Anti-aliased resample of a 1D float32 frame from `src_rate` to 16 kHz."""
     if src_rate == TARGET_SAMPLE_RATE and len(frame) == target_samples:
         return frame
     if len(frame) <= 1:
         return np.zeros(target_samples, dtype=np.float32)
-    x_old = np.linspace(0.0, 1.0, num=len(frame), dtype=np.float32)
+    arr = np.asarray(frame, dtype=np.float32)
+    if src_rate > TARGET_SAMPLE_RATE and len(arr) >= 15:
+        ratio = TARGET_SAMPLE_RATE / float(src_rate)
+        cutoff = 0.45 * ratio
+        half = 7
+        n = np.arange(-half, half + 1, dtype=np.float32)
+        kernel = np.sinc(2.0 * cutoff * n) * np.hanning(len(n)).astype(np.float32)
+        kernel /= float(np.sum(kernel))
+        padded = np.pad(arr, half, mode="edge")
+        arr = np.convolve(padded, kernel, mode="valid").astype(np.float32)
+    x_old = np.linspace(0.0, 1.0, num=len(arr), dtype=np.float32)
     x_new = np.linspace(0.0, 1.0, num=target_samples, dtype=np.float32)
-    return np.interp(x_new, x_old, frame).astype(np.float32)
+    return np.interp(x_new, x_old, arr).astype(np.float32)
 
 
 class UtteranceCapture:
@@ -95,17 +106,19 @@ class UtteranceCapture:
         device_idx: int | None,
         callback: Callable[..., None],
     ) -> tuple[sd.InputStream, int]:
-        """Try opening at 16 kHz first; fall back to device default sample rate on WASAPI errors."""
-        preferred_rates: list[int] = [TARGET_SAMPLE_RATE]
-        if self.config.sample_rate != TARGET_SAMPLE_RATE:
-            preferred_rates.append(self.config.sample_rate)
+        """Prefer device native sample rate on Windows (avoids poor MME 16 kHz resampling)."""
+        preferred_rates: list[int] = []
         try:
             dev_info = sd.query_devices(device_idx, "input")
             dev_default = round(float(dev_info["default_samplerate"]))
-            if dev_default not in preferred_rates:
+            if sys.platform == "win32" and dev_default > 0:
                 preferred_rates.append(dev_default)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Could not query default samplerate: %s", exc)
+        if TARGET_SAMPLE_RATE not in preferred_rates:
+            preferred_rates.append(TARGET_SAMPLE_RATE)
+        if self.config.sample_rate not in preferred_rates:
+            preferred_rates.append(self.config.sample_rate)
 
         last_err: Exception | None = None
         for rate in preferred_rates:

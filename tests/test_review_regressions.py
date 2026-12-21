@@ -57,8 +57,8 @@ def test_resample_48k_to_16k_preserves_length_and_dtype() -> None:
     out = resample_to_16k(src, src_rate=48000, target_samples=1280)
     assert out.shape == (1280,)
     assert out.dtype == np.float32
-    assert abs(float(out[0]) - (-0.5)) < 1e-4
-    assert abs(float(out[-1]) - 0.5) < 1e-4
+    assert abs(float(out[0]) - (-0.5)) < 1e-3
+    assert abs(float(out[-1]) - 0.5) < 1e-3
 
 
 def test_stt_cuda_init_failure_falls_back_cleanly_to_cpu() -> None:
