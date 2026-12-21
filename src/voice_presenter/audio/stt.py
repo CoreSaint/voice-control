@@ -130,6 +130,9 @@ class FasterWhisperSTT(STTBackend):
             no_repeat_ngram_size=3,
             no_speech_threshold=0.55,
             vad_filter=self.config.vad_filter,
+            vad_parameters={"threshold": 0.65, "min_speech_duration_ms": 250}
+            if self.config.vad_filter
+            else None,
             condition_on_previous_text=False,
         )
         return " ".join(seg.text.strip() for seg in segments).strip()

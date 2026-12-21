@@ -319,7 +319,7 @@ class PresenterGUI:
         self.thresh_scale = tk.Scale(
             meter_card,
             from_=0.005,
-            to=0.120,
+            to=0.250,
             resolution=0.005,
             orient="horizontal",
             showvalue=False,
@@ -811,7 +811,7 @@ class PresenterGUI:
         # Update live mic bar from latest slot (never backs up during window drags)
         rms, eff_thresh = self._latest_level
         width = max(1, self.meter_canvas.winfo_width())
-        scale_max = max(0.12, eff_thresh * 2.5)
+        scale_max = max(0.15, eff_thresh * 2.0)
         ratio = min(1.0, rms / scale_max)
         thresh_x = int(width * min(1.0, eff_thresh / scale_max))
         bar_color = "#22c55e" if rms >= eff_thresh else "#64748b"
