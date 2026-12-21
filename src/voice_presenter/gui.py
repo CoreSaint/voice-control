@@ -260,7 +260,7 @@ class PresenterGUI:
         tk.Label(
             main,
             text=tips,
-            font=("Sans", 8.5),
+            font=("Sans", 9),
             fg=muted,
             bg=bg,
             justify="center",
