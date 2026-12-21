@@ -121,3 +121,10 @@ disable_thinking = true
 mode = "chime"
 voice = "pl_PL-gosia-medium"
 volume = 0.65
+
+[speaker]
+# Local voiceprint speaker verification (WeSpeaker ResNet34-LM ONNX, ~26 MB, ~20 ms CPU)
+# Enroll your voice in the GUI ("Nagraj swój głos"), then enable to ignore other voices in the room.
+enabled = false
+threshold = 0.45
+profile_path = ""

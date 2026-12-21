@@ -28,11 +28,13 @@ import httpx
 from voice_presenter.adapters import get_os_adapter
 from voice_presenter.audio import (
     AudioFeedback,
+    SpeakerVerifier,
     SpokenTriggerGate,
     UtteranceCapture,
     build_stt_backend,
     list_input_devices,
 )
+from voice_presenter.audio.capture import resample_to_16k, resolve_device
 from voice_presenter.config import AppConfig, load_config
 from voice_presenter.executor import ActionExecutor
 from voice_presenter.router import CommandRouter
@@ -205,13 +207,21 @@ class PresenterGUI:
         self._worker: threading.Thread | None = None
         self._managed_llm_proc: subprocess.Popen[bytes] | None = None
         self._feedback = AudioFeedback(self.cfg.feedback)
+        self._speaker = SpeakerVerifier(
+            profile_path=self.cfg.speaker.profile_path or None,
+            threshold=self.cfg.speaker.threshold,
+        )
+        # Auto-enable speaker lock if a voiceprint was already enrolled
+        if self._speaker.is_enrolled:
+            self.cfg.speaker.enabled = True
+        self._enrolling = False
         self._lock = threading.Lock()
         self._device_label_to_spec: dict[str, str] = {}
 
         self.root = tk.Tk()
         self.root.title("Voice Control — Sterowanie Głosowe")
-        self.root.geometry("560x730")
-        self.root.minsize(500, 650)
+        self.root.geometry("560x770")
+        self.root.minsize(500, 690)
         self.root.configure(bg="#111827")
 
         self._build_ui()
@@ -439,6 +449,45 @@ class PresenterGUI:
         )
         dict_cb.pack(anchor="w", pady=(0, 4))
 
+        # Speaker verification row (owner voiceprint lock + 3-sample enrollment button)
+        spk_row = tk.Frame(opts_card, bg=card)
+        spk_row.pack(fill="x", pady=(0, 4))
+        self.speaker_var = tk.BooleanVar(
+            value=bool(self.cfg.speaker.enabled and self._speaker.is_enrolled)
+        )
+        self.speaker_cb = tk.Checkbutton(
+            spk_row,
+            text="Tylko mój głos (ignoruj inne osoby)",
+            variable=self.speaker_var,
+            command=self._on_speaker_toggle,
+            takefocus=0,
+            bg=card,
+            fg=fg,
+            selectcolor="#111827",
+            activebackground=card,
+            activeforeground=fg,
+            font=(font_family, 9),
+        )
+        self.speaker_cb.pack(side="left")
+
+        enroll_txt = "🎙 Nagraj głos ponownie" if self._speaker.is_enrolled else "🎙 Nagraj mój głos"
+        self.enroll_btn = tk.Button(
+            spk_row,
+            text=enroll_txt,
+            font=(font_family, 8, "bold"),
+            bg="#374151",
+            fg="#f9fafb",
+            activebackground="#4b5563",
+            activeforeground="#ffffff",
+            relief="flat",
+            cursor="hand2",
+            takefocus=0,
+            padx=8,
+            pady=2,
+            command=self._start_voice_enrollment,
+        )
+        self.enroll_btn.pack(side="right")
+
         self.dry_run_var = tk.BooleanVar(value=self.cfg.general.dry_run)
         dry_cb = tk.Checkbutton(
             opts_card,
@@ -540,6 +589,86 @@ class PresenterGUI:
             if self._ready and not self._paused_event.is_set():
                 self.status_lbl.configure(text="● Słucham…", fg="#22c55e")
 
+    def _on_speaker_toggle(self) -> None:
+        want_on = bool(self.speaker_var.get())
+        if want_on and not self._speaker.is_enrolled:
+            self.speaker_var.set(False)
+            self._start_voice_enrollment()
+            return
+        with self._lock:
+            self.cfg.speaker.enabled = want_on
+
+    def _start_voice_enrollment(self) -> None:
+        if self._enrolling:
+            return
+        self._enrolling = True
+        self.enroll_btn.configure(state="disabled", text="Nagrywanie…")
+        was_paused = self._paused_event.is_set()
+        self._paused_event.set()
+        self._restart_capture_event.set()  # Release mic stream cleanly during enrollment
+        threading.Thread(
+            target=self._enrollment_worker,
+            args=(was_paused,),
+            name="vp-speaker-enroll",
+            daemon=True,
+        ).start()
+
+    def _enrollment_worker(self, was_paused: bool) -> None:
+        import numpy as np
+        import sounddevice as sd
+
+        prompts = [
+            '1/3 — Powiedz głośno: "Dell, otwórz program Word i utwórz nowy dokument"',
+            '2/3 — Powiedz głośno: "Dell, pokaż przeglądarkę i otwórz kalkulator"',
+            '3/3 — Powiedz głośno: "Dell, zapisz tekst i zacznij dyktowanie"',
+        ]
+        clips: list[np.ndarray] = []
+        try:
+            self._ui_queue.put(("status", ("● Ładowanie modelu głosu…", "#fbbf24")))
+            self._speaker._ensure_session()
+            device_idx = resolve_device(self.cfg.audio.device)
+            try:
+                dev_sr = round(float(sd.query_devices(device_idx, "input")["default_samplerate"]))
+            except Exception:  # noqa: BLE001
+                dev_sr = 16000
+            sr = dev_sr if dev_sr > 0 else 16000
+            dur_s = 3.5
+
+            for i, prompt in enumerate(prompts, start=1):
+                if self._stop_event.is_set():
+                    return
+                self._ui_queue.put(("status", (f"🎙 Nagrywanie próbki {i}/3…", "#ef4444")))
+                self._ui_queue.put(("heard", prompt))
+                self._ui_queue.put(("action", ("Mów teraz normalnym głosem (3,5 s)…", "#fbbf24")))
+                time.sleep(0.35)
+                rec = sd.rec(int(sr * dur_s), samplerate=sr, channels=1, dtype="float32", device=device_idx)
+                sd.wait()
+                clip_16k = resample_to_16k(rec[:, 0], sr, int(16000 * dur_s))
+                clips.append(clip_16k)
+                self._ui_queue.put(("action", (f"✓ Nagrano próbkę {i}/3", "#22c55e")))
+                time.sleep(0.5)
+
+            self._ui_queue.put(("status", ("● Zapisywanie wzorca głosu…", "#38bdf8")))
+            self._speaker.enroll_samples(clips, sample_rate=16000)
+            with self._lock:
+                self.cfg.speaker.enabled = True
+            self._ui_queue.put(("enroll_done", True))
+            self._ui_queue.put(
+                ("action", ("✓ Zapisano Twój głos! Inne osoby w pokoju będą ignorowane.", "#22c55e"))
+            )
+            self._feedback.play_phrase("Zapisano głos właściciela")
+        except Exception as exc:
+            logger.exception("Voice enrollment failed")
+            self._ui_queue.put(("enroll_done", False))
+            self._ui_queue.put(("action", (f"Błąd nagrywania głosu: {exc}", "#ef4444")))
+        finally:
+            self._enrolling = False
+            if not was_paused:
+                self._paused_event.clear()
+                self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+            else:
+                self._ui_queue.put(("status", ("⏸ Wstrzymany", "#f59e0b")))
+
     def _on_thresh_change(self, val: str) -> None:
         new_val = float(val)
         self.thresh_val_lbl.configure(text=f"{new_val:.3f}")
@@ -625,6 +754,9 @@ class PresenterGUI:
                 self._latest_level = (rms, eff_thresh)
 
             while not self._stop_event.is_set():
+                if self._enrolling:
+                    time.sleep(0.1)
+                    continue
                 self._restart_capture_event.clear()
                 capture = UtteranceCapture(self.cfg.audio)
                 try:
@@ -637,6 +769,35 @@ class PresenterGUI:
                     ):
                         if self._stop_event.is_set():
                             break
+                        with self._lock:
+                            spk_enabled = bool(self.cfg.speaker.enabled)
+                        if spk_enabled and self._speaker.is_enrolled:
+                            t_spk = time.perf_counter()
+                            is_owner, spk_score = self._speaker.verify(
+                                audio, sample_rate=self.cfg.audio.sample_rate
+                            )
+                            spk_ms = (time.perf_counter() - t_spk) * 1000.0
+                            if not is_owner:
+                                logger.info(
+                                    "SPEAKER_REJECTED | spk=%.0fms | score=%.2f | thresh=%.2f",
+                                    spk_ms,
+                                    spk_score,
+                                    self._speaker.threshold,
+                                )
+                                self._ui_queue.put(
+                                    (
+                                        "action",
+                                        (
+                                            f"(inny głos — pominięto, zgodność {int(max(0.0, spk_score) * 100)}%)",
+                                            "#9ca3af",
+                                        ),
+                                    )
+                                )
+                                if not self._paused_event.is_set():
+                                    self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+                                continue
+                            logger.debug("SPEAKER_OK | spk=%.0fms | score=%.2f", spk_ms, spk_score)
+
                         self._ui_queue.put(("status", ("● Rozpoznawanie…", "#38bdf8")))
                         t_stt = time.perf_counter()
                         transcript = stt.transcribe(audio, sample_rate=self.cfg.audio.sample_rate)
@@ -839,6 +1000,14 @@ class PresenterGUI:
                 self.action_lbl.configure(text=f"Akcja: {text}", fg=color)
             elif kind == "dictation":
                 self.dictation_var.set(bool(payload))
+            elif kind == "enroll_done":
+                ok = bool(payload)
+                self.enroll_btn.configure(
+                    state="normal",
+                    text="🎙 Nagraj głos ponownie" if self._speaker.is_enrolled else "🎙 Nagraj mój głos",
+                )
+                if ok:
+                    self.speaker_var.set(True)
 
         if not self._stop_event.is_set():
             self.root.after(60, self._drain_ui_queue)

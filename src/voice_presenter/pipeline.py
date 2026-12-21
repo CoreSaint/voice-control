@@ -10,6 +10,7 @@ from rich.console import Console
 from voice_presenter.adapters import OSAdapter
 from voice_presenter.audio import (
     AudioFeedback,
+    SpeakerVerifier,
     SpokenTriggerGate,
     UtteranceCapture,
     WakeWordDetector,
@@ -45,6 +46,10 @@ class VoicePresenterPipeline:
         )
         self.trigger_gate = SpokenTriggerGate(config.trigger)
         self.feedback = AudioFeedback(config.feedback)
+        self.speaker_verifier = SpeakerVerifier(
+            profile_path=config.speaker.profile_path or None,
+            threshold=config.speaker.threshold,
+        )
         self.history: deque[str] = deque(maxlen=max(1, config.router.context_window_size))
         self._stop_requested = False
 
@@ -98,6 +103,16 @@ class VoicePresenterPipeline:
                 wake_detector=wake_detector,
                 on_wake=_on_wake,
             ):
+                if self.config.speaker.enabled and self.speaker_verifier.is_enrolled:
+                    is_owner, spk_score = self.speaker_verifier.verify(
+                        audio, sample_rate=self.config.audio.sample_rate
+                    )
+                    if not is_owner:
+                        self.console.print(
+                            f"[dim]Ignored other voice (score={spk_score:.2f} < "
+                            f"{self.speaker_verifier.threshold:.2f})[/dim]"
+                        )
+                        continue
                 transcript = stt.transcribe(audio, sample_rate=self.config.audio.sample_rate)
                 if not transcript:
                     continue

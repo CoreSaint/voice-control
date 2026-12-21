@@ -99,6 +99,12 @@ class FeedbackConfig(BaseModel):
     volume: float = 0.65
 
 
+class SpeakerConfig(BaseModel):
+    enabled: bool = False
+    threshold: float = 0.45
+    profile_path: str = ""
+
+
 class AppConfig(BaseModel):
     general: GeneralConfig = Field(default_factory=GeneralConfig)
     trigger: TriggerConfig = Field(default_factory=TriggerConfig)
@@ -106,6 +112,7 @@ class AppConfig(BaseModel):
     stt: STTConfig = Field(default_factory=STTConfig)
     router: RouterConfig = Field(default_factory=RouterConfig)
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
+    speaker: SpeakerConfig = Field(default_factory=SpeakerConfig)
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
