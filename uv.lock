@@ -603,6 +603,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b4/80/ae4dee0244d9053631764e3ee52493432c54e181fd37d777951329f39c30/onnx_asr-0.13.0-py3-none-any.whl", hash = "sha256:086b6b8caf6986e23d80a992dec4066e4427df315345a0bb0f342002861141cd", size = 340379, upload-time = "2026-12-11T05:10:21.994Z" },
 ]
 
+[package.optional-dependencies]
+hub = [
+    { name = "huggingface-hub" },
+]
+
 [[package]]
 name = "onnxruntime"
 version = "1.32.0"
@@ -1270,9 +1275,10 @@ source = { editable = "." }
 dependencies = [
     { name = "comtypes", marker = "sys_platform == 'win32'" },
     { name = "httpx" },
+    { name = "huggingface-hub" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "onnx-asr" },
+    { name = "onnx-asr", extra = ["hub"] },
     { name = "onnxruntime" },
     { name = "piper-tts" },
     { name = "pycaw", marker = "sys_platform == 'win32'" },
@@ -1305,9 +1311,10 @@ requires-dist = [
     { name = "comtypes", marker = "sys_platform == 'win32'", specifier = ">=1.4.0" },
     { name = "faster-whisper", marker = "extra == 'stt'", specifier = ">=1.1.0" },
     { name = "httpx", specifier = ">=0.27.0" },
+    { name = "huggingface-hub", specifier = ">=0.25.0" },
     { name = "numpy", specifier = ">=1.26.0" },
-    { name = "onnx-asr", specifier = ">=0.10.0" },
     { name = "onnx-asr", marker = "extra == 'parakeet'", specifier = ">=0.10.0" },
+    { name = "onnx-asr", extras = ["hub"], specifier = ">=0.10.0" },
     { name = "onnxruntime", specifier = ">=1.18.0" },
     { name = "onnxruntime", marker = "extra == 'parakeet'", specifier = ">=1.18.0" },
     { name = "onnxruntime", marker = "extra == 'wakeword'", specifier = ">=1.18.0" },
