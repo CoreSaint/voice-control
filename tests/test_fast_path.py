@@ -179,6 +179,7 @@ def test_fast_path_browser_tab_numbers() -> None:
         ("otwórz eksplorator plików", "explorer"),
         ("start excel", "excel"),
         ("open calculator", "calculator"),
+        ("otwórz Excela, zobaczmy czy teraz uda mu się.", "excel"),
     ],
 )
 def test_fast_path_launch_popular_apps(phrase: str, expected_app: str) -> None:

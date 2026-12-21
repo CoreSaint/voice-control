@@ -127,9 +127,11 @@ APP_ALIASES: dict[str, str] = {
     "adobe reader": "pdf",
 }
 
+# Sorted longest-first so "microsoft word" / "eksplorator plikow" match before shorter aliases
+_APP_ALIAS_PATTERN = "|".join(re.escape(k) for k in sorted(APP_ALIASES, key=len, reverse=True))
 LAUNCH_APP_RE = re.compile(
-    r"^(?:otworz|uruchom|wlacz|odpal|pokaz|przelacz na|przejdz na|przejdz do|open|start|launch|show|switch to)"
-    r"(?:\s+(?:program|aplikacje|okno|mi))?\s+(.+)$"
+    rf"^(?:otworz|uruchom|wlacz|odpal|pokaz|przelacz na|przejdz na|przejdz do|open|start|launch|show|switch to)"
+    rf"(?:\s+(?:program|aplikacje|okno|mi))?\s+({_APP_ALIAS_PATTERN})(?:\b|$)"
 )
 
 
@@ -180,8 +182,8 @@ def match_fast_path(command: str) -> RouteDecision | None:
     ):
         return None
 
-    # 0b. Deterministic allowlisted app open / focus ("otwórz Excela", "uruchom Worda", "pokaż przeglądarkę")
-    m_app = LAUNCH_APP_RE.fullmatch(cleaned)
+    # 0b. Deterministic allowlisted app open / focus ("otwórz Excela", "otwórz Excela, zobaczmy...")
+    m_app = LAUNCH_APP_RE.match(cleaned)
     if m_app:
         target_name = m_app.group(1).strip()
         if canonical_app := APP_ALIASES.get(target_name):
