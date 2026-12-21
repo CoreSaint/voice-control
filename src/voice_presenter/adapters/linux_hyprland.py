@@ -145,12 +145,26 @@ class HyprlandOSAdapter(OSAdapter):
             proc.stdout, active_address=self._active_address(), exclude_pid=os.getpid()
         )
 
+    def _dispatch_lua_or_legacy(self, lua_expr: str, legacy_cmd: list[str]) -> None:
+        """Support Hyprland 0.57+ Lua dispatch (`hyprctl eval`) with legacy `dispatch` fallback."""
+        proc = self._run(["hyprctl", "eval", lua_expr], check=False)
+        if proc.returncode == 0:
+            return
+        self._run(legacy_cmd, check=True)
+
     def focus_window(self, window_id: str) -> None:
         target = window_id if window_id.startswith("address:") else f"address:{window_id}"
-        self._run(["hyprctl", "dispatch", "focuswindow", target])
+        safe = target.replace("\\", "\\\\").replace('"', '\\"')
+        self._dispatch_lua_or_legacy(
+            f'hl.dispatch(hl.dsp.focus({{ window = "{safe}" }}))',
+            ["hyprctl", "dispatch", "focuswindow", target],
+        )
 
     def switch_workspace(self, workspace: int) -> None:
-        self._run(["hyprctl", "dispatch", "workspace", str(workspace)])
+        self._dispatch_lua_or_legacy(
+            f'hl.dispatch(hl.dsp.focus({{ workspace = "{workspace}" }}))',
+            ["hyprctl", "dispatch", "workspace", str(workspace)],
+        )
 
     def send_key(
         self,
@@ -170,11 +184,18 @@ class HyprlandOSAdapter(OSAdapter):
                     if target_window_id.startswith("address:")
                     else f"address:{target_window_id}"
                 )
-                self._run(["hyprctl", "dispatch", "sendshortcut", f"{mods},{keysym},{addr}"])
+                safe_addr = addr.replace("\\", "\\\\").replace('"', '\\"')
+                self._dispatch_lua_or_legacy(
+                    f'hl.dispatch(hl.dsp.send_shortcut({{ mods = "{mods}", key = "{keysym}", window = "{safe_addr}" }}))',
+                    ["hyprctl", "dispatch", "sendshortcut", f"{mods},{keysym},{addr}"],
+                )
             elif shutil.which("wtype"):
                 self._send_wtype(mods, keysym)
             else:
-                self._run(["hyprctl", "dispatch", "sendshortcut", f"{mods},{keysym},activewindow"])
+                self._dispatch_lua_or_legacy(
+                    f'hl.dispatch(hl.dsp.send_shortcut({{ mods = "{mods}", key = "{keysym}", window = "activewindow" }}))',
+                    ["hyprctl", "dispatch", "sendshortcut", f"{mods},{keysym},activewindow"],
+                )
             if i + 1 < repeat:
                 time.sleep(0.06)
 
