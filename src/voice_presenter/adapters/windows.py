@@ -6,10 +6,13 @@ are invoked only when running on Windows (`sys.platform == "win32"`).
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import logging
+import os
 import sys
 import time
+from collections.abc import Iterator
 from typing import Any
 
 from voice_presenter.adapters.base import OSAdapter
@@ -25,6 +28,24 @@ VK_LWIN = 0x5B
 VK_VOLUME_MUTE = 0xAD
 VK_VOLUME_DOWN = 0xAE
 VK_VOLUME_UP = 0xAF
+
+# Navigation & system keys that require KEYEVENTF_EXTENDEDKEY for reliable delivery
+EXTENDED_VKS: frozenset[int] = frozenset(
+    {
+        0x27,  # VK_RIGHT
+        0x25,  # VK_LEFT
+        0x26,  # VK_UP
+        0x28,  # VK_DOWN
+        0x22,  # VK_NEXT (Page Down)
+        0x21,  # VK_PRIOR (Page Up)
+        0x24,  # VK_HOME
+        0x23,  # VK_END
+        0x5B,  # VK_LWIN
+        0x5C,  # VK_RWIN
+        0x2D,  # VK_INSERT
+        0x2E,  # VK_DELETE
+    }
+)
 
 WIN_KEY_MAP: dict[str, tuple[list[int], int]] = {
     "right": ([], 0x27),          # VK_RIGHT
@@ -55,8 +76,65 @@ WIN_KEY_MAP: dict[str, tuple[list[int], int]] = {
 }
 
 INPUT_KEYBOARD = 1
+KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
+DWMWA_CLOAKED = 14
+SHELL_WINDOW_CLASSES: frozenset[str] = frozenset(
+    {
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow",
+    }
+)
+
+
+def _resolve_pycaw_endpoint_volume(audio_device: Any, i_audio_endpoint_volume: Any, clsctx: Any) -> Any:
+    """Resolve IAudioEndpointVolume across both pycaw >= 20251023 (.EndpointVolume) and older versions."""
+    endpoint = getattr(audio_device, "EndpointVolume", None)
+    if endpoint is not None:
+        return endpoint
+    interface = audio_device.Activate(i_audio_endpoint_volume._iid_, clsctx, None)
+    return interface.QueryInterface(i_audio_endpoint_volume)
+
+
+@contextlib.contextmanager
+def _com_apartment() -> Iterator[None]:
+    """Initialize COM STA on the current thread (required for GUI worker threads on Windows)."""
+    initialized_pythoncom = False
+    initialized_comtypes = False
+    try:
+        try:
+            import pythoncom
+
+            pythoncom.CoInitialize()
+            initialized_pythoncom = True
+        except Exception:  # noqa: BLE001 — fall back to comtypes if pywin32 COM unavailable
+            try:
+                import comtypes
+
+                comtypes.CoInitialize()
+                initialized_comtypes = True
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("COM init unavailable: %s", exc)
+        yield
+    finally:
+        if initialized_pythoncom:
+            try:
+                import pythoncom
+
+                pythoncom.CoUninitialize()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("pythoncom CoUninitialize failed: %s", exc)
+        if initialized_comtypes:
+            try:
+                import comtypes
+
+                comtypes.CoUninitialize()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("comtypes CoUninitialize failed: %s", exc)
 
 
 def _build_win32_sendinput_types() -> Any:
@@ -104,9 +182,50 @@ class WindowsOSAdapter(OSAdapter):
     def __init__(self) -> None:
         if sys.platform != "win32":
             raise RuntimeError("WindowsOSAdapter can only be instantiated on Windows.")
+        from ctypes import wintypes
+
         self._input_cls, self._kb_cls, self._union_cls = _build_win32_sendinput_types()
-        self._user32 = ctypes.windll.user32
-        self._kernel32 = ctypes.windll.kernel32
+        self._user32 = ctypes.WinDLL("user32", use_last_error=True)
+        self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        try:
+            self._dwmapi: Any = ctypes.WinDLL("dwmapi", use_last_error=True)
+            self._dwmapi.DwmGetWindowAttribute.argtypes = [
+                wintypes.HWND,
+                wintypes.DWORD,
+                wintypes.LPVOID,
+                wintypes.DWORD,
+            ]
+            self._dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
+        except OSError:
+            self._dwmapi = None
+
+        # Explicit 64-bit-safe argtypes/restype to prevent HANDLE/HWND truncation
+        self._kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self._kernel32.OpenProcess.restype = wintypes.HANDLE
+        self._kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        self._kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        self._kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._kernel32.CloseHandle.restype = wintypes.BOOL
+        self._kernel32.GetCurrentThreadId.argtypes = []
+        self._kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+        self._user32.SendInput.argtypes = [wintypes.UINT, ctypes.c_void_p, ctypes.c_int]
+        self._user32.SendInput.restype = wintypes.UINT
+        self._user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+        self._user32.MapVirtualKeyW.restype = wintypes.UINT
+        self._user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        self._user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        self._user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        self._user32.AttachThreadInput.restype = wintypes.BOOL
+
         self._current_desktop = 1
 
     @property
@@ -114,12 +233,22 @@ class WindowsOSAdapter(OSAdapter):
         return "windows-win32"
 
     def _send_inputs(self, inputs: list[Any]) -> None:
+        if not inputs:
+            return
         arr = (self._input_cls * len(inputs))(*inputs)
-        self._user32.SendInput(len(inputs), ctypes.byref(arr), ctypes.sizeof(self._input_cls))
+        sent = self._user32.SendInput(
+            len(inputs), ctypes.byref(arr), ctypes.sizeof(self._input_cls)
+        )
+        if sent == 0:
+            err = ctypes.get_last_error()
+            logger.warning("Win32 SendInput sent 0/%d events (last_error=%d)", len(inputs), err)
 
     def _vk_event(self, vk: int, key_up: bool = False) -> Any:
-        flags = KEYEVENTF_KEYUP if key_up else 0
-        ki = self._kb_cls(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=0)
+        flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
+        if key_up:
+            flags |= KEYEVENTF_KEYUP
+        scan = int(self._user32.MapVirtualKeyW(vk, 0))
+        ki = self._kb_cls(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)
         return self._input_cls(type=INPUT_KEYBOARD, ii=self._union_cls(ki=ki))
 
     def _unicode_event(self, code_unit: int, key_up: bool = False) -> Any:
@@ -142,10 +271,31 @@ class WindowsOSAdapter(OSAdapter):
         finally:
             self._kernel32.CloseHandle(handle)
 
+    def _is_window_cloaked(self, hwnd: int) -> bool:
+        if self._dwmapi is None:
+            return False
+        cloaked = ctypes.c_int(0)
+        hr = self._dwmapi.DwmGetWindowAttribute(
+            hwnd, DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
+        )
+        return hr == 0 and cloaked.value != 0
+
+    def _is_powerpoint_window(self, window_id: str) -> bool:
+        try:
+            import win32process
+
+            hwnd = int(window_id)
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            return self._process_name_for_pid(pid).lower() == "powerpnt"
+        except Exception:  # noqa: BLE001
+            return False
+
     def list_windows(self) -> list[WindowInfo]:
+        import win32con
         import win32gui
         import win32process
 
+        own_pid = os.getpid()
         fg_hwnd = win32gui.GetForegroundWindow()
         windows: list[WindowInfo] = []
 
@@ -155,9 +305,26 @@ class WindowsOSAdapter(OSAdapter):
             title = win32gui.GetWindowText(hwnd).strip()
             if not title:
                 return True
-            # Skip tool windows / cloaked overlays without taskbar presence
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            app_name = self._process_name_for_pid(pid)
+            try:
+                cls_name = win32gui.GetClassName(hwnd)
+                if cls_name in SHELL_WINDOW_CLASSES:
+                    return True
+                ex_style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+                is_tool = bool(ex_style & win32con.WS_EX_TOOLWINDOW)
+                is_app = bool(ex_style & win32con.WS_EX_APPWINDOW)
+                if is_tool and not is_app:
+                    return True
+                if win32gui.GetWindow(hwnd, win32con.GW_OWNER) and not is_app:
+                    return True
+                if self._is_window_cloaked(hwnd):
+                    return True
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid == own_pid:
+                    return True
+                app_name = self._process_name_for_pid(pid)
+            except Exception:  # noqa: BLE001 — skip transient closing windows
+                return True
+
             windows.append(
                 WindowInfo(
                     id=str(hwnd),
@@ -179,19 +346,27 @@ class WindowsOSAdapter(OSAdapter):
         import win32gui
 
         hwnd = int(window_id)
+        if not win32gui.IsWindow(hwnd):
+            raise RuntimeError(f"Window handle {window_id} no longer exists.")
+
         if win32gui.IsIconic(hwnd):
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
 
-        # Work around Windows foreground lock using AttachThreadInput when needed
+        # Work around Windows 10/11 foreground lock safely
         fg_hwnd = win32gui.GetForegroundWindow()
-        cur_tid = self._kernel32.GetCurrentThreadId()
-        fg_tid = self._user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+        cur_tid = int(self._kernel32.GetCurrentThreadId())
+        fg_tid = int(self._user32.GetWindowThreadProcessId(fg_hwnd, None)) if fg_hwnd else 0
         attached = False
         try:
             if fg_tid and fg_tid != cur_tid:
                 attached = bool(self._user32.AttachThreadInput(fg_tid, cur_tid, True))
             win32gui.BringWindowToTop(hwnd)
-            win32gui.SetForegroundWindow(hwnd)
+            try:
+                win32gui.SetForegroundWindow(hwnd)
+            except Exception:  # noqa: BLE001 — retry after unlocking foreground via Alt tap
+                self._send_inputs([self._vk_event(VK_MENU), self._vk_event(VK_MENU, key_up=True)])
+                time.sleep(0.03)
+                win32gui.SetForegroundWindow(hwnd)
         finally:
             if attached:
                 self._user32.AttachThreadInput(fg_tid, cur_tid, False)
@@ -244,7 +419,6 @@ class WindowsOSAdapter(OSAdapter):
         if not text:
             return
         events = []
-        # Encode as UTF-16LE code units so Windows handles every Unicode character safely
         raw = text.encode("utf-16-le")
         for i in range(0, len(raw), 2):
             code_unit = int.from_bytes(raw[i : i + 2], "little")
@@ -253,29 +427,29 @@ class WindowsOSAdapter(OSAdapter):
         self._send_inputs(events)
 
     def set_audio(self, action: AudioAction) -> None:
-        # Prefer pycaw Core Audio API for exact mute/volume, fall back to media keys
+        # Prefer pycaw Core Audio API inside a COM apartment; fall back to media keys on any COM/API error
         try:
-            from comtypes import CLSCTX_ALL
-            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+            with _com_apartment():
+                from comtypes import CLSCTX_ALL
+                from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 
-            devices = AudioUtilities.GetSpeakers()
-            interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-            volume = interface.QueryInterface(IAudioEndpointVolume)
+                devices = AudioUtilities.GetSpeakers()
+                volume = _resolve_pycaw_endpoint_volume(devices, IAudioEndpointVolume, CLSCTX_ALL)
 
-            if action == "mute":
-                volume.SetMute(1, None)
-            elif action == "unmute":
-                volume.SetMute(0, None)
-            elif action == "toggle_mute":
-                volume.SetMute(0 if volume.GetMute() else 1, None)
-            elif action == "volume_up":
-                cur = volume.GetMasterVolumeLevelScalar()
-                volume.SetMasterVolumeLevelScalar(min(1.0, cur + 0.06), None)
-            elif action == "volume_down":
-                cur = volume.GetMasterVolumeLevelScalar()
-                volume.SetMasterVolumeLevelScalar(max(0.0, cur - 0.06), None)
-            return
-        except (ImportError, OSError, RuntimeError) as exc:
+                if action == "mute":
+                    volume.SetMute(1, None)
+                elif action == "unmute":
+                    volume.SetMute(0, None)
+                elif action == "toggle_mute":
+                    volume.SetMute(0 if volume.GetMute() else 1, None)
+                elif action == "volume_up":
+                    cur = volume.GetMasterVolumeLevelScalar()
+                    volume.SetMasterVolumeLevelScalar(min(1.0, cur + 0.06), None)
+                elif action == "volume_down":
+                    cur = volume.GetMasterVolumeLevelScalar()
+                    volume.SetMasterVolumeLevelScalar(max(0.0, cur - 0.06), None)
+                return
+        except Exception as exc:  # noqa: BLE001 — catches COMError, AttributeError, ImportError
             logger.debug("pycaw unavailable (%s); falling back to media keys", exc)
             vk_map = {
                 "mute": VK_VOLUME_MUTE,
@@ -293,37 +467,45 @@ class WindowsOSAdapter(OSAdapter):
         slide_number: int | None = None,
         target_window_id: str | None = None,
     ) -> None:
-        """Use native PowerPoint COM automation when a slideshow is running (works even unfocused!)."""
-        try:
-            import win32com.client
+        """Use PowerPoint COM automation when PowerPoint is targeted (or no other app is specified)."""
+        use_ppt_com = target_window_id is None or self._is_powerpoint_window(target_window_id)
+        if use_ppt_com:
+            try:
+                with _com_apartment():
+                    import win32com.client
 
-            ppt = win32com.client.GetActiveObject("PowerPoint.Application")
-            if ppt.SlideShowWindows.Count > 0:
-                view = ppt.SlideShowWindows(1).View
-                if command == "next":
-                    view.Next()
-                    return
-                if command == "previous":
-                    view.Previous()
-                    return
-                if command == "first":
-                    view.First()
-                    return
-                if command == "last":
-                    view.Last()
-                    return
-                if command == "goto" and slide_number is not None:
-                    view.GotoSlide(slide_number)
-                    return
-                if command == "exit":
-                    view.Exit()
-                    return
-                if command == "black_screen":
-                    # 3 = ppSlideShowBlackScreen, 1 = ppSlideShowRunning
-                    view.State = 1 if view.State == 3 else 3
-                    return
-        except (ImportError, OSError, RuntimeError, AttributeError) as exc:
-            logger.debug("PowerPoint COM inactive (%s); falling back to keystrokes", exc)
+                    ppt = win32com.client.GetActiveObject("PowerPoint.Application")
+                    if command == "start" and ppt.Presentations.Count > 0:
+                        ppt.ActivePresentation.SlideShowSettings.Run()
+                        return
+                    if ppt.SlideShowWindows.Count > 0:
+                        view = ppt.SlideShowWindows(1).View
+                        if command == "next":
+                            view.Next()
+                            return
+                        if command == "previous":
+                            view.Previous()
+                            return
+                        if command == "first":
+                            view.First()
+                            return
+                        if command == "last":
+                            view.Last()
+                            return
+                        if command == "goto" and slide_number is not None:
+                            total = int(ppt.ActivePresentation.Slides.Count)
+                            clamped = max(1, min(slide_number, total)) if total > 0 else slide_number
+                            view.GotoSlide(clamped)
+                            return
+                        if command == "exit":
+                            view.Exit()
+                            return
+                        if command == "black_screen":
+                            # 3 = ppSlideShowBlackScreen, 1 = ppSlideShowRunning
+                            view.State = 1 if view.State == 3 else 3
+                            return
+            except Exception as exc:  # noqa: BLE001 — catches pywintypes.com_error when PPT closed
+                logger.debug("PowerPoint COM inactive (%s); falling back to keystrokes", exc)
 
         # Fallback to universal keystrokes (Google Slides, PDF, LibreOffice, etc.)
         super().ppt_slide(command, slide_number=slide_number, target_window_id=target_window_id)

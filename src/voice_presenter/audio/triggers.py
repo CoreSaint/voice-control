@@ -8,7 +8,17 @@ from dataclasses import dataclass
 import numpy as np
 
 from voice_presenter.config import TriggerConfig
-from voice_presenter.router.fast_path import normalize_text
+from voice_presenter.router.fast_path import NUMBER_WORDS, normalize_text
+
+WORD_SPAN_RE = re.compile(r"[^\W_]+")
+# Leading/trailing polite fillers allowed around presentation cues (deliberately excludes "to"!)
+CUE_LEADING_FILLERS = re.compile(r"^(?:(?:no|dobra|okej|ok|teraz|yyy|eee|prosze|poprosze)\s+)+")
+CUE_TRAILING_FILLERS = re.compile(r"(?:\s+(?:prosze|poprosze|please|teraz|now))+$")
+ORDINAL_CUE_RE = re.compile(
+    r"(?:przejdz na |przejdz do |na )?"
+    r"(?:(?:pierwszy|drugi|trzeci|czwarty|piaty|szosty|siodmy|osmy|dziewiaty|dziesiaty)\s+slajd"
+    r"|slajd\s+(?:numer\s+|nr\s+)?(\w+))"
+)
 
 
 @dataclass
@@ -23,7 +33,6 @@ class SpokenTriggerGate:
 
     def __init__(self, config: TriggerConfig) -> None:
         self.config = config
-        # Longest prefixes first so "hej komputer" matches before "komputer"
         self._prefixes = sorted(
             {normalize_text(p) for p in config.prefixes if p.strip()},
             key=len,
@@ -40,73 +49,53 @@ class SpokenTriggerGate:
         if not norm:
             return TriggerResult(triggered=False)
 
-        # 1. Prefix check at start of utterance (e.g. "Komputer, następny slajd")
+        # 1. Trigger word at start or anywhere inside a sentence (preserving Polish diacritics)
         for prefix in self._prefixes:
             if norm == prefix:
                 return TriggerResult(triggered=False)
-            if norm.startswith(prefix + " "):
-                cmd = self._strip_prefix_preserving_diacritics(raw, prefix)
-                if cmd:
-                    return TriggerResult(triggered=True, command=cmd, matched_trigger=prefix)
+            extracted = self._extract_after_phrase(raw, prefix)
+            if extracted:
+                return TriggerResult(triggered=True, command=extracted, matched_trigger=prefix)
 
-        # 2. Trigger word anywhere inside a continuous sentence (e.g. "no dobra, komputer, drugi slajd")
-        for prefix in self._prefixes:
-            m = re.search(rf"(?:^|\s){re.escape(prefix)}\s+(.+)$", norm)
-            if m:
-                extracted = self._extract_after_phrase(raw, prefix)
-                if extracted:
-                    return TriggerResult(triggered=True, command=extracted, matched_trigger=prefix)
-
-        # 3. Natural presentation cues without a prefix (only in "presentation" mode)
+        # 2. Natural presentation cues without a prefix (only in "presentation" mode)
+        # Note: deliberately does NOT strip "to" so "To ostatni slajd" / "To koniec prezentacji"
+        # spoken as narration will NEVER trigger actions.
         if self.config.mode == "presentation":
-            cue_norm = re.sub(
-                r"\b(prosze|poprosze|please|no|to|dobra|okej|ok|teraz|yyy|eee)\b", "", norm
-            )
-            cue_norm = re.sub(r"\s+", " ", cue_norm).strip()
+            cue_norm = CUE_LEADING_FILLERS.sub("", norm)
+            cue_norm = CUE_TRAILING_FILLERS.sub("", cue_norm).strip()
             if cue_norm in self._cues:
-                return TriggerResult(
-                    triggered=True,
-                    command=raw,
-                    matched_trigger=f"cue:{cue_norm}",
-                )
-            # Also match short ordinal slide cues in presentation mode (e.g. "drugi slajd", "slajd 5")
-            if re.fullmatch(
-                r"(?:przejdz na |na )?(?:(?:pierwszy|drugi|trzeci|czwarty|piaty|szosty|siodmy|osmy|dziewiaty|dziesiaty)\s+slajd|slajd\s+(?:numer\s+|nr\s+)?\d{1,3})",
-                cue_norm,
-            ):
                 return TriggerResult(
                     triggered=True,
                     command=cue_norm,
                     matched_trigger=f"cue:{cue_norm}",
                 )
+            m = ORDINAL_CUE_RE.fullmatch(cue_norm)
+            if m:
+                tail_num = m.group(1)
+                if tail_num is None or tail_num.isdigit() or tail_num in NUMBER_WORDS:
+                    return TriggerResult(
+                        triggered=True,
+                        command=cue_norm,
+                        matched_trigger=f"cue:{cue_norm}",
+                    )
 
         return TriggerResult(triggered=False)
 
     @staticmethod
-    def _strip_prefix_preserving_diacritics(raw: str, normalized_prefix: str) -> str:
-        """Drop the leading N words matching the prefix while preserving Polish characters."""
-        prefix_word_count = len(normalized_prefix.split())
-        tokens = re.findall(r"\S+", raw)
-        # Walk tokens until we have consumed `prefix_word_count` word-like tokens
-        consumed = 0
-        idx = 0
-        while idx < len(tokens) and consumed < prefix_word_count:
-            if normalize_text(tokens[idx]):
-                consumed += len(normalize_text(tokens[idx]).split())
-            idx += 1
-        remainder = " ".join(tokens[idx:]).lstrip(" ,.:;!?-")
-        return remainder.strip()
-
-    @staticmethod
     def _extract_after_phrase(raw: str, normalized_phrase: str) -> str:
-        words = re.findall(r"\S+", raw)
-        norm_words = [normalize_text(w) for w in words]
+        """Match `normalized_phrase` on word boundaries using character spans (punctuation-safe)."""
+        matches = list(WORD_SPAN_RE.finditer(raw))
+        norm_words = [normalize_text(m.group(0)) for m in matches]
         target = normalized_phrase.split()
         tlen = len(target)
+        if tlen == 0 or len(norm_words) < tlen:
+            return ""
         for i in range(len(norm_words) - tlen + 1):
             if norm_words[i : i + tlen] == target:
-                remainder = " ".join(words[i + tlen :]).lstrip(" ,.:;!?-")
-                return remainder.strip()
+                end_pos = matches[i + tlen - 1].end()
+                remainder = raw[end_pos:].lstrip(" ,.:;!?-–—")
+                if remainder.strip():
+                    return remainder.strip()
         return ""
 
 

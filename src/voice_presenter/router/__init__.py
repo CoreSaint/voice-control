@@ -11,9 +11,15 @@ from voice_presenter.router.llm_router import LLMRouter
 class CommandRouter:
     """Tries deterministic fast-path first (~1 ms), then falls back to local LLM."""
 
-    def __init__(self, config: RouterConfig, llm_router: LLMRouter | None = None) -> None:
+    def __init__(
+        self,
+        config: RouterConfig,
+        llm_router: LLMRouter | None = None,
+        *,
+        allow_type_text: bool = False,
+    ) -> None:
         self.config = config
-        self.llm = llm_router or LLMRouter(config)
+        self.llm = llm_router or LLMRouter(config, allow_type_text=allow_type_text)
 
     def close(self) -> None:
         self.llm.close()

@@ -1,8 +1,9 @@
-"""Configuration loader with TOML and environment variable support."""
+"""Configuration loader with UTF-8/BOM-safe TOML, frozen PyInstaller, and env support."""
 
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -15,6 +16,7 @@ class GeneralConfig(BaseModel):
     dry_run: bool = False
     cooldown_seconds: float = 0.8
     notifications: bool = False
+    allow_type_text: bool = False
 
 
 class TriggerConfig(BaseModel):
@@ -65,9 +67,10 @@ class STTConfig(BaseModel):
     device: str = "auto"
     compute_type: str = "auto"
     cpu_threads: int = 8
+    vad_filter: bool = False
     initial_prompt: str = (
         "Komputer, asystent, następny slajd, kolejny slajd, poprzedni slajd, "
-        "cofnij slajd, pierwszy slajd, ostatni slajd, przełącz na przeglądarkę, "
+        "cofnij slajd, pierwszy slajd, drugi slajd, ostatni slajd, przełącz na przeglądarkę, "
         "przełącz na prezentację, pełny ekran, wyjdź z prezentacji, powiększ, "
         "pomniejsz, wycisz, głośniej, ciszej, pulpit."
     )
@@ -81,7 +84,7 @@ class RouterConfig(BaseModel):
     llm_base_url: str = "http://127.0.0.1:11434/v1"
     llm_api_key: str = "local"
     llm_model: str = "gemma4:e4b"
-    llm_timeout_s: float = 8.0
+    llm_timeout_s: float = 10.0
     min_confidence: float = 0.70
     use_structured_output: bool = True
     context_window_size: int = 4
@@ -97,7 +100,7 @@ class AppConfig(BaseModel):
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
-    """Load configuration from TOML file (if present) and apply env overrides."""
+    """Load configuration from TOML file (UTF-8 with or without BOM) and apply env overrides."""
     data: dict = {}
     candidate_paths: list[Path] = []
     if path is not None:
@@ -106,6 +109,8 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         env_path = os.environ.get("VOICE_PRESENTER_CONFIG")
         if env_path:
             candidate_paths.append(Path(env_path))
+        if getattr(sys, "frozen", False):
+            candidate_paths.append(Path(sys.executable).resolve().parent / "config.toml")
         cwd = Path.cwd()
         candidate_paths.extend(
             [
@@ -118,8 +123,8 @@ def load_config(path: str | Path | None = None) -> AppConfig:
 
     for candidate in candidate_paths:
         if candidate.is_file():
-            with candidate.open("rb") as f:
-                data = tomllib.load(f)
+            # utf-8-sig safely strips any UTF-8 BOM written by Windows Notepad / PowerShell 5.1
+            data = tomllib.loads(candidate.read_text(encoding="utf-8-sig"))
             break
     else:
         if path is not None:
@@ -127,7 +132,6 @@ def load_config(path: str | Path | None = None) -> AppConfig:
 
     cfg = AppConfig.model_validate(data)
 
-    # Lightweight environment overrides for rapid testing
     if env_url := os.environ.get("VOICE_PRESENTER_LLM_URL"):
         cfg.router.llm_base_url = env_url
     if env_model := os.environ.get("VOICE_PRESENTER_LLM_MODEL"):

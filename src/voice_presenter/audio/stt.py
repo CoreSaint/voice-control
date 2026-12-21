@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import wave
 from abc import ABC, abstractmethod
 
@@ -11,6 +12,8 @@ import numpy as np
 
 from voice_presenter.config import STTConfig
 
+logger = logging.getLogger(__name__)
+
 
 class STTBackend(ABC):
     """Speech-to-text interface accepting 16kHz mono float32 numpy arrays."""
@@ -18,6 +21,9 @@ class STTBackend(ABC):
     @abstractmethod
     def transcribe(self, audio_f32: np.ndarray, sample_rate: int = 16000) -> str:
         """Transcribe a spoken utterance to text."""
+
+    def close(self) -> None:
+        """Release any held resources (no-op by default)."""
 
 
 def _encode_wav_bytes(audio_f32: np.ndarray, sample_rate: int) -> bytes:
@@ -32,7 +38,7 @@ def _encode_wav_bytes(audio_f32: np.ndarray, sample_rate: int) -> bytes:
 
 
 class FasterWhisperSTT(STTBackend):
-    """Cross-platform local Whisper engine (defaults to large-v3-turbo for Polish)."""
+    """Cross-platform local Whisper engine with automatic CUDA -> CPU int8 fallback."""
 
     def __init__(self, config: STTConfig, language: str = "pl") -> None:
         self.config = config
@@ -44,6 +50,7 @@ class FasterWhisperSTT(STTBackend):
                 "faster-whisper is not installed. Install it with: uv sync --extra stt"
             ) from exc
 
+        self._whisper_cls = WhisperModel
         device = config.device
         compute_type = config.compute_type
         if device == "auto":
@@ -51,18 +58,54 @@ class FasterWhisperSTT(STTBackend):
         if compute_type == "auto":
             compute_type = "float16" if device == "cuda" else "int8"
 
-        model_name = config.model
-        if model_name == "auto":
-            model_name = "large-v3-turbo" if device == "cuda" else "small"
+        model_name = self._resolve_model_name(config.model, device)
+        self._model, self.resolved_model, self.resolved_device = self._init_with_fallback(
+            model_name=model_name,
+            device=device,
+            compute_type=compute_type,
+        )
 
-        self.resolved_model = model_name
-        self.resolved_device = device
-        self._model = WhisperModel(
+    @staticmethod
+    def _resolve_model_name(configured: str, device: str) -> str:
+        if configured == "auto":
+            return "large-v3-turbo" if device == "cuda" else "small"
+        return configured
+
+    def _init_with_fallback(
+        self, model_name: str, device: str, compute_type: str
+    ) -> tuple[object, str, str]:
+        if device == "cuda":
+            try:
+                model = self._whisper_cls(model_name, device="cuda", compute_type=compute_type)
+                # Verify CUDA/cuDNN runtime DLLs actually work before accepting CUDA
+                segs, _ = model.transcribe(
+                    np.zeros(1600, dtype=np.float32),
+                    language=self.language or None,
+                    beam_size=1,
+                    vad_filter=False,
+                )
+                list(segs)
+                return model, model_name, "cuda"
+            except Exception as exc:  # noqa: BLE001 — fall back cleanly when cuBLAS/cuDNN DLLs missing
+                logger.warning(
+                    "CUDA Whisper init/warmup failed (%s); falling back to CPU int8", exc
+                )
+                cpu_model = self._resolve_model_name(self.config.model, "cpu")
+                model = self._whisper_cls(
+                    cpu_model,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=self.config.cpu_threads,
+                )
+                return model, cpu_model, "cpu"
+
+        model = self._whisper_cls(
             model_name,
             device=device,
             compute_type=compute_type,
-            cpu_threads=config.cpu_threads if device == "cpu" else 0,
+            cpu_threads=self.config.cpu_threads if device == "cpu" else 0,
         )
+        return model, model_name, device
 
     @staticmethod
     def _detect_device() -> str:
@@ -76,13 +119,13 @@ class FasterWhisperSTT(STTBackend):
         return "cpu"
 
     def transcribe(self, audio_f32: np.ndarray, sample_rate: int = 16000) -> str:
-        del sample_rate  # faster-whisper expects 16kHz float32 directly
-        segments, _ = self._model.transcribe(
+        del sample_rate  # UtteranceCapture always outputs 16kHz float32
+        segments, _ = self._model.transcribe(  # type: ignore[attr-defined]
             audio_f32,
             language=self.language or None,
             initial_prompt=self.config.initial_prompt or None,
             beam_size=1,
-            vad_filter=True,
+            vad_filter=self.config.vad_filter,
             condition_on_previous_text=False,
         )
         return " ".join(seg.text.strip() for seg in segments).strip()
@@ -96,13 +139,17 @@ class OpenAIWhisperSTT(STTBackend):
         self.language = language
         self._client = httpx.Client(timeout=15.0)
 
+    def close(self) -> None:
+        self._client.close()
+
     def transcribe(self, audio_f32: np.ndarray, sample_rate: int = 16000) -> str:
         wav_bytes = _encode_wav_bytes(audio_f32, sample_rate)
         headers = {}
         if self.config.api_key:
             headers["Authorization"] = f"Bearer {self.config.api_key}"
 
-        data = {"model": self.config.model, "language": self.language}
+        model = "whisper-1" if self.config.model == "auto" else self.config.model
+        data = {"model": model, "language": self.language}
         if self.config.initial_prompt:
             data["prompt"] = self.config.initial_prompt
 

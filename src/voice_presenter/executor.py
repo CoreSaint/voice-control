@@ -1,4 +1,4 @@
-"""Safe action executor with cooldown and dry-run protection."""
+"""Safe action executor with cooldown, opt-in typing, and dry-run protection."""
 
 from __future__ import annotations
 
@@ -27,11 +27,13 @@ class ActionExecutor:
         dry_run: bool = False,
         cooldown_seconds: float = 0.8,
         notifications: bool = False,
+        allow_type_text: bool = False,
     ) -> None:
         self.adapter = adapter
         self.dry_run = dry_run
         self.cooldown_seconds = cooldown_seconds
         self.notifications = notifications
+        self.allow_type_text = allow_type_text
         self._last_exec_ts = 0.0
 
     def execute(self, decision: RouteDecision, *, bypass_cooldown: bool = False) -> ExecutionResult:
@@ -52,12 +54,23 @@ class ActionExecutor:
 
         summaries: list[str] = []
         for action in decision.actions:
+            if action.type == "type_text" and not self.allow_type_text:
+                continue
             desc = self._describe(action)
+            if not desc or desc == "noop":
+                continue
             summaries.append(desc)
             if not self.dry_run:
                 self._run_action(action)
 
-        self._last_exec_ts = now
+        if not summaries:
+            return ExecutionResult(
+                executed=False,
+                dry_run=self.dry_run,
+                skipped_reason="All planned actions were filtered or no-ops.",
+            )
+
+        self._last_exec_ts = time.monotonic()
         if self.notifications and not self.dry_run:
             self.adapter.notify("Voice Presenter", "; ".join(summaries))
 
@@ -74,34 +87,36 @@ class ActionExecutor:
                 target_window_id=action.target_window_id,
                 repeat=action.repeat,
             )
-        elif action.type == "type_text" and action.text:
+        elif action.type == "type_text" and action.text and self.allow_type_text:
             self.adapter.type_text(action.text)
         elif action.type == "set_audio" and action.audio_action:
             self.adapter.set_audio(action.audio_action)
         elif action.type == "ppt_slide" and action.ppt_command:
             count = action.repeat if action.ppt_command in {"next", "previous"} else 1
-            for _ in range(max(1, count)):
+            for i in range(max(1, count)):
                 self.adapter.ppt_slide(
                     action.ppt_command,
                     slide_number=action.slide_number,
                     target_window_id=action.target_window_id,
                 )
+                if i + 1 < count:
+                    time.sleep(0.06)
 
     @staticmethod
     def _describe(action: Action) -> str:
-        if action.type == "focus_window":
+        if action.type == "focus_window" and action.target_window_id:
             return f"focus_window({action.target_window_id})"
-        if action.type == "switch_workspace":
+        if action.type == "switch_workspace" and action.workspace is not None:
             return f"switch_workspace({action.workspace})"
-        if action.type == "send_key":
+        if action.type == "send_key" and action.key:
             target = f", target={action.target_window_id}" if action.target_window_id else ""
             rep = f" x{action.repeat}" if action.repeat > 1 else ""
             return f"send_key({action.key}{rep}{target})"
-        if action.type == "type_text":
+        if action.type == "type_text" and action.text:
             return f"type_text({action.text!r})"
-        if action.type == "set_audio":
+        if action.type == "set_audio" and action.audio_action:
             return f"set_audio({action.audio_action})"
-        if action.type == "ppt_slide":
+        if action.type == "ppt_slide" and action.ppt_command:
             extra = f" #{action.slide_number}" if action.slide_number else ""
             rep = (
                 f" x{action.repeat}"

@@ -47,10 +47,13 @@ class WindowInfo(BaseModel):
     extra: dict[str, Any] = Field(default_factory=dict)
 
     def compact_summary(self) -> str:
-        """Compact single-line representation for LLM prompts."""
+        """Compact single-line representation for LLM prompts (sanitized against injection)."""
+        safe_title = "".join(max(ch, " ") for ch in self.title)
+        safe_title = " ".join(safe_title.split())[:90]
+        safe_app = "".join(max(ch, " ") for ch in self.app)[:40]
         ws = f" [ws:{self.workspace}]" if self.workspace is not None else ""
         focus = " *ACTIVE*" if self.focused else ""
-        return f"- id={self.id} | app={self.app} | title={self.title!r}{ws}{focus}"
+        return f"- id={self.id} | app={safe_app} | title={safe_title!r}{ws}{focus}"
 
 
 class Action(BaseModel):
@@ -83,6 +86,7 @@ class Action(BaseModel):
     )
     text: str | None = Field(
         default=None,
+        max_length=200,
         description="Unicode text to type for type_text.",
     )
     audio_action: AudioAction | None = Field(

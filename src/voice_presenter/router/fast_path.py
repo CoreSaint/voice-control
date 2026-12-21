@@ -56,8 +56,9 @@ NUMBER_WORDS: dict[str, int] = {
     "ten": 10,
 }
 
-# Conversational fillers that presenters often add around commands
-TRAILING_FILLERS = re.compile(r"\b(prosze|poprosze|please|now|teraz|no|dobra|okej|ok)\b")
+# Leading Polish fillers (excludes bare English "no" before English commands)
+LEADING_FILLERS = re.compile(r"^(?:(?:dobra|okej|ok|teraz|prosze|poprosze|no dobra|no to)\s+)+")
+TRAILING_FILLERS = re.compile(r"(?:\s+(?:prosze|poprosze|please|now|teraz))+$")
 
 
 def normalize_text(text: str) -> str:
@@ -84,15 +85,24 @@ def match_fast_path(command: str) -> RouteDecision | None:
     """
     t0 = time.perf_counter()
     norm = normalize_text(command)
-    cleaned = re.sub(r"\s+", " ", TRAILING_FILLERS.sub("", norm)).strip()
+    cleaned = LEADING_FILLERS.sub("", norm)
+    cleaned = TRAILING_FILLERS.sub("", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if not cleaned:
         return None
 
+    # Never steal English negated phrases like "no next slide"
+    if cleaned.startswith(("no ", "don t ", "dont ", "nie ")):
+        return None
+
     # Never greedily steal multi-step or window-switching commands from the LLM router
+    # (allow "pokaz slajdow" / "pokaz slajd N" to remain on the fast path)
     if re.search(
-        r"\b(przelacz|otworz|pokaz|przegladark|terminal|okno|aplikacj|switch|focus|open|browser)\b",
+        r"\b(przelacz|otworz|przegladark|terminal|okno|aplikacj|switch|focus|open|browser)\b",
         cleaned,
     ):
+        return None
+    if re.search(r"\bpokaz\b", cleaned) and not re.search(r"\bpokaz\s+slajd", cleaned):
         return None
 
     def _decision(reason: str, actions: list[Action]) -> RouteDecision:
@@ -106,11 +116,36 @@ def match_fast_path(command: str) -> RouteDecision | None:
             raw_command=command,
         )
 
-    # 1. Jump to specific slide:
-    #    - "slajd 5", "slajd numer 5", "przejdz do slajdu 3", "go to slide 4"
-    #    - "drugi slajd", "trzeci slajd", "na piąty slajd", "przejdź na drugi slajd"
+    # 1. First / last slide (supports "pierwszy slajd", "przejdź na pierwszy slajd", "na ostatni slajd")
+    if cleaned in {
+        "pierwszy slajd",
+        "na pierwszy slajd",
+        "przejdz na pierwszy slajd",
+        "przejdz do pierwszego slajdu",
+        "poczatek prezentacji",
+        "na poczatek",
+        "first slide",
+        "go to first slide",
+    }:
+        return _decision("First slide", [Action(type="ppt_slide", ppt_command="first")])
+
+    if cleaned in {
+        "ostatni slajd",
+        "na ostatni slajd",
+        "przejdz na ostatni slajd",
+        "przejdz do ostatniego slajdu",
+        "na koniec",
+        "last slide",
+        "go to last slide",
+    }:
+        return _decision("Last slide", [Action(type="ppt_slide", ppt_command="last")])
+
+    # 2. Jump to specific slide:
+    #    - "slajd 5", "slajd numer 5", "przejdz do slajdu 3", "pokaz slajd 4", "go to slide 4"
+    #    - "drugi slajd", "trzeci slajd", "przejdź na trzeci slajd"
     m = re.fullmatch(
-        r"(?:przejdz do |przejdz na |skocz do |skocz na |idz do |na |go to )?(?:slajd(?:u)?|strony|strona|slide)\s+(?:numer\s+|nr\s+)?(\w+)",
+        r"(?:przejdz do |przejdz na |skocz do |skocz na |idz do |pokaz |na |go to )?"
+        r"(?:slajd(?:u)?|strony|strona|slide)\s+(?:numer\s+|nr\s+)?(\w+)",
         cleaned,
     )
     if not m:
@@ -118,8 +153,6 @@ def match_fast_path(command: str) -> RouteDecision | None:
             r"(?:przejdz na |przejdz do |skocz na |na |wlacz )?(\w+)\s+(?:slajd|strona|strone|slide)",
             cleaned,
         )
-        if m and m.group(1) in {"pierwszy", "pierwsza", "first"}:
-            m = None
     if m:
         num = _parse_number(m.group(1))
         if num is not None and 1 <= num <= 500:
@@ -128,7 +161,8 @@ def match_fast_path(command: str) -> RouteDecision | None:
                 [Action(type="ppt_slide", ppt_command="goto", slide_number=num)],
             )
 
-    # 2. Multi-slide forward/backward: "2 slajdy dalej", "dwa slajdy do przodu", "trzy slajdy wstecz"
+    # 3. Multi-slide forward/backward: "2 slajdy dalej", "dwa slajdy do przodu", "trzy slajdy wstecz"
+    #    Uses ppt_slide(repeat=count) so unfocused PowerPoint COM AND keystroke fallback both work.
     m = re.fullmatch(
         r"(?:przejdz\s+|cofnij\s+|skip\s+|next\s+)?(\w+)\s+(?:slajd(?:y|ow)?|stron(?:y|e)?|slides?)\s*(dalej|do przodu|naprzod|wstecz|do tylu|w tyl|forward|back)?",
         cleaned,
@@ -140,17 +174,17 @@ def match_fast_path(command: str) -> RouteDecision | None:
             if direction in {"wstecz", "do tylu", "w tyl", "back"} or cleaned.startswith("cofnij"):
                 return _decision(
                     f"Previous {count} slides",
-                    [Action(type="send_key", key="left", repeat=count)],
+                    [Action(type="ppt_slide", ppt_command="previous", repeat=count)],
                 )
             if direction in {"dalej", "do przodu", "naprzod", "forward"} or cleaned.startswith(
                 ("next", "skip", "przejdz")
             ):
                 return _decision(
                     f"Next {count} slides",
-                    [Action(type="send_key", key="right", repeat=count)],
+                    [Action(type="ppt_slide", ppt_command="next", repeat=count)],
                 )
 
-    # 3. Single slide navigation (Polish & English)
+    # 4. Single slide navigation (Polish & English)
     if cleaned in {
         "nastepny slajd",
         "kolejny slajd",
@@ -181,13 +215,7 @@ def match_fast_path(command: str) -> RouteDecision | None:
     }:
         return _decision("Previous slide", [Action(type="ppt_slide", ppt_command="previous")])
 
-    if cleaned in {"pierwszy slajd", "poczatek prezentacji", "na poczatek", "first slide"}:
-        return _decision("First slide", [Action(type="ppt_slide", ppt_command="first")])
-
-    if cleaned in {"ostatni slajd", "na koniec", "last slide"}:
-        return _decision("Last slide", [Action(type="ppt_slide", ppt_command="last")])
-
-    # 4. Presentation lifecycle & screen blanking
+    # 5. Presentation lifecycle & screen blanking
     if cleaned in {
         "rozpocznij prezentacje",
         "uruchom prezentacje",
@@ -208,9 +236,11 @@ def match_fast_path(command: str) -> RouteDecision | None:
         return _decision("Exit presentation", [Action(type="ppt_slide", ppt_command="exit")])
 
     if cleaned in {"czarny ekran", "zgas ekran", "black screen"}:
-        return _decision("Toggle black screen", [Action(type="ppt_slide", ppt_command="black_screen")])
+        return _decision(
+            "Toggle black screen", [Action(type="ppt_slide", ppt_command="black_screen")]
+        )
 
-    # 5. Fullscreen, zoom, browser tabs
+    # 6. Fullscreen, zoom, browser tabs
     if cleaned in {"pelny ekran", "tryb pelnoekranowy", "fullscreen", "full screen"}:
         return _decision("Toggle fullscreen", [Action(type="send_key", key="f11")])
 
@@ -229,7 +259,7 @@ def match_fast_path(command: str) -> RouteDecision | None:
     if cleaned in {"poprzednia karta", "previous tab"}:
         return _decision("Previous browser tab", [Action(type="send_key", key="ctrl+shift+tab")])
 
-    # 6. Workspace / virtual desktop switching
+    # 7. Workspace / virtual desktop switching
     m = re.fullmatch(
         r"(?:pulpit|obszar roboczy|ekran|workspace|desktop)\s+(?:numer\s+|nr\s+)?(\w+)",
         cleaned,
@@ -242,7 +272,7 @@ def match_fast_path(command: str) -> RouteDecision | None:
                 [Action(type="switch_workspace", workspace=ws)],
             )
 
-    # 7. Audio control
+    # 8. Audio control
     if cleaned in {"wycisz", "wylacz dzwiek", "cisza", "mute"}:
         return _decision("Mute audio", [Action(type="set_audio", audio_action="mute")])
 

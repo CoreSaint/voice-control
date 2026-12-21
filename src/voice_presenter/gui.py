@@ -1,11 +1,13 @@
 """Simple, presenter-friendly Polish desktop GUI (built-in tkinter, zero extra deps).
 
 Designed for non-technical users on Windows and Linux: double-click to start,
-one big Pause/Resume button, live microphone meter, and plain-Polish status feed.
+one big Pause/Resume button, microphone picker, live mic meter with threshold line,
+auto-started local AI server, crash logging, and plain-Polish status feed.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import queue
 import re
@@ -16,8 +18,9 @@ import threading
 import time
 import tkinter as tk
 from collections import deque
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from tkinter import ttk
+from tkinter import messagebox, ttk
 from typing import Literal
 
 import httpx
@@ -26,12 +29,14 @@ from voice_presenter.adapters import get_os_adapter
 from voice_presenter.audio import (
     SpokenTriggerGate,
     UtteranceCapture,
-    WakeWordDetector,
     build_stt_backend,
+    list_input_devices,
 )
 from voice_presenter.config import AppConfig, load_config
 from voice_presenter.executor import ActionExecutor
 from voice_presenter.router import CommandRouter
+
+logger = logging.getLogger(__name__)
 
 MODE_LABELS: dict[str, Literal["presentation", "prefix"]] = {
     "Tryb prezentacji (slajdy bez hasła + 'Komputer, ...')": "presentation",
@@ -39,29 +44,86 @@ MODE_LABELS: dict[str, Literal["presentation", "prefix"]] = {
 }
 
 
+def _setup_gui_logging() -> Path:
+    """Guard pythonw.exe null stdout/stderr and enable rotating crash/activity logs."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+
+    if sys.platform == "win32":
+        log_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "VoicePresenter"
+    else:
+        log_dir = Path.home() / ".local" / "state" / "voice-presenter"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "app.log"
+
+    root_logger = logging.getLogger("voice_presenter")
+    if not root_logger.handlers:
+        handler = RotatingFileHandler(log_path, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root_logger.addHandler(handler)
+        root_logger.setLevel(logging.INFO)
+    return log_path
+
+
+def _find_ollama_executable() -> str | None:
+    if found := shutil.which("ollama"):
+        return found
+    if sys.platform == "win32":
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        if local_app:
+            candidate = Path(local_app) / "Programs" / "Ollama" / "ollama.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def _check_model_available(models_url: str, model_name: str) -> tuple[bool, bool]:
+    """Return (server_reachable, model_present) for an OpenAI-compatible /v1/models endpoint."""
+    try:
+        r = httpx.get(models_url, timeout=1.5)
+        if r.status_code != 200:
+            return False, False
+        data = r.json().get("data", [])
+        ids = [str(m.get("id", "")).lower() for m in data]
+        if not ids:
+            return True, True
+        target = model_name.lower()
+        target_base = target.split(":", 1)[0]
+        present = any(m == target or m.startswith(target) or m.split(":", 1)[0] == target_base for m in ids)
+        return True, present
+    except (httpx.HTTPError, ValueError):
+        return False, False
+
+
 def _ensure_llm_running(
-    base_url: str, model_name: str
+    base_url: str,
+    model_name: str,
+    stop_event: threading.Event | None = None,
 ) -> tuple[bool, str, subprocess.Popen[bytes] | None]:
     """Ensure the configured local LLM server (Ollama :11434 or llama-server :18766) is running."""
     models_url = f"{base_url.rstrip('/')}/models"
-    try:
-        r = httpx.get(models_url, timeout=1.5)
-        if r.status_code == 200:
+    reachable, has_model = _check_model_available(models_url, model_name)
+    if reachable:
+        if has_model:
             return True, f"AI gotowe ({model_name})", None
-    except httpx.HTTPError:
-        pass
+        return False, f"Brak modelu {model_name} — uruchom instalator", None
 
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     spawned: subprocess.Popen[bytes] | None = None
 
-    # 1. Windows / standard Ollama (:11434)
-    if "11434" in base_url and shutil.which("ollama"):
+    # 1. Windows / standard Ollama (:11434) with 60m keep-alive so model isn't evicted mid-talk
+    if "11434" in base_url and (ollama_bin := _find_ollama_executable()):
+        env = os.environ.copy()
+        env.setdefault("OLLAMA_KEEP_ALIVE", "60m")
         try:
             spawned = subprocess.Popen(
-                ["ollama", "serve"],
+                [ollama_bin, "serve"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=creationflags,
+                env=env,
             )
         except OSError:
             spawned = None
@@ -87,14 +149,16 @@ def _ensure_llm_running(
 
     if spawned is not None:
         for _ in range(30):
+            if stop_event is not None and stop_event.is_set():
+                return False, "Zatrzymano", spawned
             if spawned.poll() is not None:
                 break
             time.sleep(0.5)
-            try:
-                if httpx.get(models_url, timeout=1.0).status_code == 200:
+            reachable, has_model = _check_model_available(models_url, model_name)
+            if reachable:
+                if has_model:
                     return True, f"AI uruchomione ({model_name})", spawned
-            except httpx.HTTPError:
-                continue
+                return False, f"Brak modelu {model_name} w Ollama", spawned
 
     return False, "Brak połączenia z LLM — działają szybkie komendy slajdów", spawned
 
@@ -125,15 +189,19 @@ class PresenterGUI:
 
         self._stop_event = threading.Event()
         self._paused_event = threading.Event()
+        self._restart_capture_event = threading.Event()
+        self._ready = False
         self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
+        self._latest_level: tuple[float, float] = (0.0, self.cfg.audio.vad_rms_threshold)
         self._worker: threading.Thread | None = None
         self._managed_llm_proc: subprocess.Popen[bytes] | None = None
         self._lock = threading.Lock()
+        self._device_label_to_spec: dict[str, str] = {}
 
         self.root = tk.Tk()
         self.root.title("Voice Presenter — Sterowanie Głosowe")
-        self.root.geometry("540x520")
-        self.root.minsize(480, 460)
+        self.root.geometry("560x610")
+        self.root.minsize(500, 540)
         self.root.configure(bg="#111827")
 
         self._build_ui()
@@ -152,6 +220,7 @@ class PresenterGUI:
         card = "#1f2937"
         fg = "#f9fafb"
         muted = "#9ca3af"
+        font_family = "Segoe UI" if sys.platform == "win32" else "Sans"
 
         main = tk.Frame(self.root, bg=bg, padx=18, pady=16)
         main.pack(fill="both", expand=True)
@@ -163,7 +232,7 @@ class PresenterGUI:
         tk.Label(
             header,
             text="Voice Presenter",
-            font=("Segoe UI" if sys.platform == "win32" else "Sans", 16, "bold"),
+            font=(font_family, 16, "bold"),
             fg=fg,
             bg=bg,
         ).pack(side="left")
@@ -171,7 +240,7 @@ class PresenterGUI:
         self.status_lbl = tk.Label(
             header,
             text="● Uruchamianie…",
-            font=("Segoe UI" if sys.platform == "win32" else "Sans", 10, "bold"),
+            font=(font_family, 10, "bold"),
             fg="#fbbf24",
             bg="#374151",
             padx=10,
@@ -179,33 +248,34 @@ class PresenterGUI:
         )
         self.status_lbl.pack(side="right")
 
-        # Main Pause / Resume button
+        # Main Pause / Resume button (takefocus=0 prevents accidental Space/Enter activation)
         self.toggle_btn = tk.Button(
             main,
             text="⏸  Wstrzymaj nasłuchiwanie",
-            font=("Segoe UI" if sys.platform == "win32" else "Sans", 12, "bold"),
+            font=(font_family, 12, "bold"),
             bg="#2563eb",
             fg="#ffffff",
             activebackground="#1d4ed8",
             activeforeground="#ffffff",
             relief="flat",
             cursor="hand2",
+            takefocus=0,
             pady=10,
             command=self._toggle_pause,
         )
         self.toggle_btn.pack(fill="x", pady=(0, 12))
 
-        # Live microphone level meter
+        # Live microphone level meter + device picker + sensitivity slider
         meter_card = tk.Frame(main, bg=card, padx=12, pady=10)
         meter_card.pack(fill="x", pady=(0, 12))
 
         meter_top = tk.Frame(meter_card, bg=card)
         meter_top.pack(fill="x")
-        tk.Label(meter_top, text="Poziom mikrofonu", font=("Sans", 9, "bold"), fg=fg, bg=card).pack(
-            side="left"
-        )
+        tk.Label(
+            meter_top, text="Poziom mikrofonu", font=(font_family, 9, "bold"), fg=fg, bg=card
+        ).pack(side="left")
         self.llm_status_lbl = tk.Label(
-            meter_top, text="Sprawdzanie AI…", font=("Sans", 8), fg=muted, bg=card
+            meter_top, text="Sprawdzanie AI…", font=(font_family, 8), fg=muted, bg=card
         )
         self.llm_status_lbl.pack(side="right")
 
@@ -218,20 +288,20 @@ class PresenterGUI:
             0, 0, 0, 14, fill="#fbbf24", width=2
         )
 
-        # Sensitivity slider (lets user tune mic threshold live for any room)
+        # Sensitivity slider
         sens_row = tk.Frame(meter_card, bg=card)
-        sens_row.pack(fill="x", pady=(6, 0))
+        sens_row.pack(fill="x", pady=(8, 0))
         tk.Label(
             sens_row,
             text="Próg głosu (żółta kreska):",
-            font=("Sans", 8),
+            font=(font_family, 8),
             fg=muted,
             bg=card,
         ).pack(side="left")
         self.thresh_val_lbl = tk.Label(
             sens_row,
             text=f"{self.cfg.audio.vad_rms_threshold:.3f}",
-            font=("Sans", 8),
+            font=(font_family, 8),
             fg=muted,
             bg=card,
         )
@@ -243,6 +313,7 @@ class PresenterGUI:
             resolution=0.005,
             orient="horizontal",
             showvalue=False,
+            takefocus=0,
             bg=card,
             fg=fg,
             troughcolor="#374151",
@@ -253,13 +324,44 @@ class PresenterGUI:
         self.thresh_scale.set(self.cfg.audio.vad_rms_threshold)
         self.thresh_scale.pack(fill="x")
 
+        # Microphone device selector
+        mic_row = tk.Frame(meter_card, bg=card)
+        mic_row.pack(fill="x", pady=(6, 0))
+        tk.Label(mic_row, text="Mikrofon:", font=(font_family, 8), fg=muted, bg=card).pack(
+            side="left", padx=(0, 8)
+        )
+        self._device_label_to_spec = {"Domyślny mikrofon systemowy": ""}
+        try:
+            for d in list_input_devices():
+                label = f"[{d['index']}] {d['name']}"
+                self._device_label_to_spec[label] = str(d["index"])
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Could not enumerate input devices for GUI: %s", exc)
+
+        self.mic_var = tk.StringVar(value="Domyślny mikrofon systemowy")
+        if self.cfg.audio.device:
+            for lbl, spec in self._device_label_to_spec.items():
+                if spec == self.cfg.audio.device or self.cfg.audio.device.lower() in lbl.lower():
+                    self.mic_var.set(lbl)
+                    break
+
+        mic_combo = ttk.Combobox(
+            mic_row,
+            textvariable=self.mic_var,
+            values=list(self._device_label_to_spec.keys()),
+            state="readonly",
+            takefocus=0,
+        )
+        mic_combo.pack(side="left", fill="x", expand=True)
+        mic_combo.bind("<<ComboboxSelected>>", self._on_mic_change)
+
         # Settings card (Mode + Dry-run)
         opts_card = tk.Frame(main, bg=card, padx=12, pady=10)
         opts_card.pack(fill="x", pady=(0, 12))
 
-        tk.Label(opts_card, text="Tryb wyzwalania:", font=("Sans", 9, "bold"), fg=fg, bg=card).pack(
-            anchor="w"
-        )
+        tk.Label(
+            opts_card, text="Tryb wyzwalania:", font=(font_family, 9, "bold"), fg=fg, bg=card
+        ).pack(anchor="w")
         self.mode_var = tk.StringVar()
         reverse_labels = {v: k for k, v in MODE_LABELS.items()}
         self.mode_var.set(reverse_labels.get(self.cfg.trigger.mode, next(iter(MODE_LABELS))))
@@ -269,6 +371,7 @@ class PresenterGUI:
             textvariable=self.mode_var,
             values=list(MODE_LABELS.keys()),
             state="readonly",
+            takefocus=0,
         )
         mode_combo.pack(fill="x", pady=(4, 8))
         mode_combo.bind("<<ComboboxSelected>>", self._on_mode_change)
@@ -279,12 +382,13 @@ class PresenterGUI:
             text="Tryb testowy (pokaż co zrobi, ale nie klikaj)",
             variable=self.dry_run_var,
             command=self._on_dry_run_change,
+            takefocus=0,
             bg=card,
             fg=fg,
             selectcolor="#111827",
             activebackground=card,
             activeforeground=fg,
-            font=("Sans", 9),
+            font=(font_family, 9),
         )
         dry_cb.pack(anchor="w")
 
@@ -292,42 +396,42 @@ class PresenterGUI:
         feed_card = tk.Frame(main, bg=card, padx=12, pady=10)
         feed_card.pack(fill="both", expand=True, pady=(0, 10))
 
-        tk.Label(feed_card, text="Ostatnia aktywność", font=("Sans", 9, "bold"), fg=fg, bg=card).pack(
-            anchor="w", pady=(0, 6)
-        )
+        tk.Label(
+            feed_card, text="Ostatnia aktywność", font=(font_family, 9, "bold"), fg=fg, bg=card
+        ).pack(anchor="w", pady=(0, 6))
         self.heard_lbl = tk.Label(
             feed_card,
             text="Usłyszano: —",
-            font=("Sans", 9),
+            font=(font_family, 9),
             fg=muted,
             bg=card,
             anchor="w",
             justify="left",
-            wraplength=470,
+            wraplength=490,
         )
         self.heard_lbl.pack(fill="x", pady=(0, 4))
 
         self.action_lbl = tk.Label(
             feed_card,
             text="Akcja: Oczekiwanie na polecenie…",
-            font=("Sans", 10, "bold"),
+            font=(font_family, 10, "bold"),
             fg="#38bdf8",
             bg=card,
             anchor="w",
             justify="left",
-            wraplength=470,
+            wraplength=490,
         )
         self.action_lbl.pack(fill="x")
 
         # Polish quick cheat-sheet
         tips = (
-            'Przykłady:  "następny slajd"  •  "poprzedni slajd"  •  "Komputer, slajd 5"\n'
+            'Przykłady:  "następny slajd"  •  "poprzedni slajd"  •  "Komputer, drugi slajd"\n'
             '"Komputer, przełącz na PowerPointa"  •  "Komputer, pokaż przeglądarkę"  •  "Komputer, wycisz"'
         )
         tk.Label(
             main,
             text=tips,
-            font=("Sans", 9),
+            font=(font_family, 9),
             fg=muted,
             bg=bg,
             justify="center",
@@ -337,7 +441,8 @@ class PresenterGUI:
         if self._paused_event.is_set():
             self._paused_event.clear()
             self.toggle_btn.configure(text="⏸  Wstrzymaj nasłuchiwanie", bg="#2563eb")
-            self.status_lbl.configure(text="● Słucham…", fg="#22c55e")
+            if self._ready:
+                self.status_lbl.configure(text="● Słucham…", fg="#22c55e")
         else:
             self._paused_event.set()
             self.toggle_btn.configure(text="▶  Wznów nasłuchiwanie", bg="#16a34a")
@@ -357,106 +462,156 @@ class PresenterGUI:
         self.thresh_val_lbl.configure(text=f"{new_val:.3f}")
         with self._lock:
             self.cfg.audio.vad_rms_threshold = new_val
+            # Let manual slider adjustments take immediate visible effect
+            self.cfg.audio.adaptive_vad = False
+
+    def _on_mic_change(self, _event: object = None) -> None:
+        spec = self._device_label_to_spec.get(self.mic_var.get(), "")
+        with self._lock:
+            self.cfg.audio.device = spec
+        self._restart_capture_event.set()
 
     def _start_worker(self) -> None:
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
 
     def _worker_loop(self) -> None:
+        router: CommandRouter | None = None
+        stt = None
         try:
             self._ui_queue.put(("status", ("● Uruchamianie AI…", "#fbbf24")))
             ok_llm, llm_msg, spawned = _ensure_llm_running(
-                self.cfg.router.llm_base_url, self.cfg.router.llm_model
+                self.cfg.router.llm_base_url,
+                self.cfg.router.llm_model,
+                stop_event=self._stop_event,
             )
-            # Only stop a llama-server we spawned ourselves (leave Ollama resident for reuse)
             if spawned is not None and "18766" in self.cfg.router.llm_base_url:
                 self._managed_llm_proc = spawned
+            if self._stop_event.is_set():
+                return
             self._ui_queue.put(("llm_status", (llm_msg, "#22c55e" if ok_llm else "#f59e0b")))
 
             adapter = get_os_adapter()
-            router = CommandRouter(self.cfg.router)
+            router = CommandRouter(
+                self.cfg.router, allow_type_text=self.cfg.general.allow_type_text
+            )
             executor = ActionExecutor(
                 adapter,
                 dry_run=self.cfg.general.dry_run,
                 cooldown_seconds=self.cfg.general.cooldown_seconds,
                 notifications=False,
+                allow_type_text=self.cfg.general.allow_type_text,
             )
+
+            # Warm up the LLM model in background so the first live voice command has zero cold lag
+            if ok_llm and self.cfg.router.enable_llm:
+                threading.Thread(
+                    target=lambda: router.llm.route("wycisz", windows=[]),
+                    name="vp-llm-warmup",
+                    daemon=True,
+                ).start()
 
             self._ui_queue.put(("status", ("● Ładowanie Whisper…", "#fbbf24")))
             stt = build_stt_backend(self.cfg.stt, language=self.cfg.general.language)
-            capture = UtteranceCapture(self.cfg.audio)
-
-            wake_detector = None
-            if self.cfg.trigger.mode == "wakeword":
-                wake_detector = WakeWordDetector(
-                    model_name=self.cfg.trigger.wakeword_model,
-                    threshold=self.cfg.trigger.wakeword_threshold,
-                )
+            if self._stop_event.is_set():
+                return
 
             history: deque[str] = deque(maxlen=max(1, self.cfg.router.context_window_size))
-            self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+            self._ready = True
+            if self._paused_event.is_set():
+                self._ui_queue.put(("status", ("⏸ Wstrzymany", "#f59e0b")))
+            else:
+                self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
 
             def _on_level(rms: float, eff_thresh: float) -> None:
-                self._ui_queue.put(("level", (rms, eff_thresh)))
+                self._latest_level = (rms, eff_thresh)
 
-            try:
-                for audio in capture.iter_utterances(
-                    stop_check=self._stop_event.is_set,
-                    is_paused=self._paused_event.is_set,
-                    wake_detector=wake_detector,
-                    on_level=_on_level,
-                ):
+            while not self._stop_event.is_set():
+                self._restart_capture_event.clear()
+                capture = UtteranceCapture(self.cfg.audio)
+                try:
+                    for audio in capture.iter_utterances(
+                        stop_check=lambda: self._stop_event.is_set()
+                        or self._restart_capture_event.is_set(),
+                        is_paused=self._paused_event.is_set,
+                        on_level=_on_level,
+                    ):
+                        if self._stop_event.is_set():
+                            break
+                        self._ui_queue.put(("status", ("● Rozpoznawanie…", "#38bdf8")))
+                        transcript = stt.transcribe(audio, sample_rate=self.cfg.audio.sample_rate)
+                        if not transcript:
+                            if not self._paused_event.is_set():
+                                self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+                            continue
+
+                        self._ui_queue.put(("heard", transcript))
+
+                        with self._lock:
+                            trigger_cfg = self.cfg.trigger.model_copy()
+                            executor.dry_run = self.cfg.general.dry_run
+
+                        gate = SpokenTriggerGate(trigger_cfg)
+                        trig = gate.check(transcript)
+                        if not trig.triggered:
+                            history.append(transcript)
+                            self._ui_queue.put(
+                                ("action", ("(zwykła mowa — pominięto)", "#9ca3af"))
+                            )
+                            if not self._paused_event.is_set():
+                                self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+                            continue
+
+                        try:
+                            windows = adapter.list_windows()
+                            decision = router.route(
+                                trig.command, windows=windows, recent_history=list(history)
+                            )
+                            history.append(transcript)
+                            result = executor.execute(decision)
+                            if result.executed:
+                                prefix = "[TEST] " if result.dry_run else "✓ "
+                                msg = f"{prefix}{', '.join(result.summary)} ({decision.latency_ms:.0f} ms)"
+                                self._ui_queue.put(("action", (msg, "#22c55e")))
+                            else:
+                                self._ui_queue.put(
+                                    ("action", (f"Pominięto: {result.skipped_reason}", "#f59e0b"))
+                                )
+                        except Exception as exc:
+                            logger.exception("Action execution failed")
+                            self._ui_queue.put(("action", (f"Błąd akcji: {exc}", "#ef4444")))
+
+                        if not self._paused_event.is_set():
+                            self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
+                except Exception as exc:  # noqa: BLE001 — auto-retry if USB/HDMI mic disconnects
                     if self._stop_event.is_set():
                         break
-                    self._ui_queue.put(("status", ("● Rozpoznawanie…", "#38bdf8")))
-                    transcript = stt.transcribe(audio, sample_rate=self.cfg.audio.sample_rate)
-                    if not transcript:
-                        if not self._paused_event.is_set():
-                            self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
-                        continue
-
-                    self._ui_queue.put(("heard", transcript))
-
-                    with self._lock:
-                        trigger_cfg = self.cfg.trigger.model_copy()
-                        executor.dry_run = self.cfg.general.dry_run
-
-                    gate = SpokenTriggerGate(trigger_cfg)
-                    trig = gate.check(transcript)
-                    if not trig.triggered:
-                        history.append(transcript)
-                        self._ui_queue.put(("action", ("(zwykła mowa — pominięto)", "#9ca3af")))
-                        if not self._paused_event.is_set():
-                            self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
-                        continue
-
-                    try:
-                        windows = adapter.list_windows()
-                        decision = router.route(
-                            trig.command, windows=windows, recent_history=list(history)
-                        )
-                        history.append(transcript)
-                        result = executor.execute(decision)
-                        if result.executed:
-                            prefix = "[TEST] " if result.dry_run else "✓ "
-                            msg = f"{prefix}{', '.join(result.summary)} ({decision.latency_ms:.0f} ms)"
-                            self._ui_queue.put(("action", (msg, "#22c55e")))
-                        else:
-                            self._ui_queue.put(
-                                ("action", (f"Pominięto: {result.skipped_reason}", "#f59e0b"))
-                            )
-                    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
-                        self._ui_queue.put(("action", (f"Błąd akcji: {exc}", "#ef4444")))
-
-                    if not self._paused_event.is_set():
-                        self._ui_queue.put(("status", ("● Słucham…", "#22c55e")))
-            finally:
-                router.close()
-        except Exception as exc:  # noqa: BLE001 — top-level GUI worker thread boundary
+                    logger.warning("Audio capture error (%s); retrying in 2s", exc)
+                    self._ui_queue.put(("status", ("● Ponowne łączenie mikrofonu…", "#f59e0b")))
+                    self._ui_queue.put(("action", (f"Błąd mikrofonu: {exc}", "#ef4444")))
+                    time.sleep(2.0)
+        except Exception as exc:
+            logger.exception("GUI worker failed during startup")
             self._ui_queue.put(("status", ("✖ Błąd uruchamiania", "#ef4444")))
             self._ui_queue.put(("action", (str(exc), "#ef4444")))
+        finally:
+            if router is not None:
+                router.close()
+            if stt is not None:
+                stt.close()
 
     def _drain_ui_queue(self) -> None:
+        # Update live mic bar from latest slot (never backs up during window drags)
+        rms, eff_thresh = self._latest_level
+        width = max(1, self.meter_canvas.winfo_width())
+        scale_max = max(0.12, eff_thresh * 2.5)
+        ratio = min(1.0, rms / scale_max)
+        thresh_x = int(width * min(1.0, eff_thresh / scale_max))
+        bar_color = "#22c55e" if rms >= eff_thresh else "#64748b"
+        self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 14)
+        self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
+        self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 14)
+
         while True:
             try:
                 kind, payload = self._ui_queue.get_nowait()
@@ -469,16 +624,6 @@ class PresenterGUI:
             elif kind == "llm_status":
                 text, color = payload  # type: ignore[misc]
                 self.llm_status_lbl.configure(text=text, fg=color)
-            elif kind == "level":
-                rms, eff_thresh = payload  # type: ignore[misc]
-                width = max(1, self.meter_canvas.winfo_width())
-                scale_max = max(0.12, eff_thresh * 2.5)
-                ratio = min(1.0, float(rms) / scale_max)
-                thresh_x = int(width * min(1.0, float(eff_thresh) / scale_max))
-                bar_color = "#22c55e" if float(rms) >= float(eff_thresh) else "#64748b"
-                self.meter_canvas.coords(self.meter_bar, 0, 0, int(width * ratio), 14)
-                self.meter_canvas.itemconfig(self.meter_bar, fill=bar_color)
-                self.meter_canvas.coords(self.meter_thresh_line, thresh_x, 0, thresh_x, 14)
             elif kind == "heard":
                 self.heard_lbl.configure(text=f'Usłyszano: "{payload}"')
             elif kind == "action":
@@ -490,11 +635,14 @@ class PresenterGUI:
 
     def _on_close(self) -> None:
         self._stop_event.set()
+        if self._worker is not None and self._worker.is_alive():
+            self._worker.join(timeout=1.5)
         proc = self._managed_llm_proc
         if proc is not None and proc.poll() is None:
             try:
                 proc.terminate()
-            except OSError:
+                proc.wait(timeout=3)
+            except (OSError, subprocess.SubprocessError):
                 pass
         self.root.destroy()
 
@@ -504,7 +652,22 @@ class PresenterGUI:
 
 def launch_gui(config_path: Path | None = None) -> None:
     """Entry point for `voice-presenter-gui` and `voice-presenter gui`."""
-    PresenterGUI(config_path=config_path).run()
+    log_path = _setup_gui_logging()
+    try:
+        PresenterGUI(config_path=config_path).run()
+    except Exception as exc:
+        logger.exception("Fatal error launching Voice Presenter GUI")
+        try:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror(
+                "Voice Presenter — Błąd",
+                f"Nie udało się uruchomić aplikacji:\n\n{exc}\n\nSzczegóły: {log_path}",
+            )
+            root.destroy()
+        except Exception as dialog_exc:  # noqa: BLE001
+            logger.debug("Could not display error dialog: %s", dialog_exc)
+        raise
 
 
 if __name__ == "__main__":

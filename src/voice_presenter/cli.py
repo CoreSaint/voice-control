@@ -55,6 +55,8 @@ def run(
     """Start continuous voice listening and computer control."""
     cfg = load_config(config)
     if mode is not None:
+        if mode not in {"prefix", "presentation", "wakeword"}:
+            raise typer.BadParameter("mode must be one of: prefix, presentation, wakeword")
         cfg.trigger.mode = mode  # type: ignore[assignment]
     if dry_run:
         cfg.general.dry_run = True
@@ -103,7 +105,7 @@ def test_command(
         console.print(f"[green]Triggered[/green] ({trig.matched_trigger}) -> {trig.command!r}")
         command = trig.command
 
-    router = CommandRouter(cfg.router)
+    router = CommandRouter(cfg.router, allow_type_text=cfg.general.allow_type_text)
     try:
         decision = router.route(command, windows=windows_list)
     finally:
@@ -118,7 +120,9 @@ def test_command(
         f"[bold]Actions:[/bold]    {[a.model_dump(exclude_none=True) for a in decision.actions]}"
     )
 
-    executor = ActionExecutor(adapter, dry_run=not execute)
+    executor = ActionExecutor(
+        adapter, dry_run=not execute, allow_type_text=cfg.general.allow_type_text
+    )
     result = executor.execute(decision, bypass_cooldown=True)
     if result.executed:
         tag = "[cyan]DRY-RUN[/cyan]" if result.dry_run else "[green]EXECUTED[/green]"

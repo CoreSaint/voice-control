@@ -66,12 +66,16 @@ HYPR_KEY_MAP: dict[str, tuple[str, str]] = {
 }
 
 
-def parse_hyprctl_clients(raw_json: str, active_address: str | None = None) -> list[WindowInfo]:
+def parse_hyprctl_clients(
+    raw_json: str, active_address: str | None = None, *, exclude_pid: int | None = None
+) -> list[WindowInfo]:
     """Parse `hyprctl clients -j` JSON into normalized WindowInfo records."""
     clients = json.loads(raw_json)
     windows: list[WindowInfo] = []
     for item in clients:
         if not item.get("mapped", True):
+            continue
+        if exclude_pid is not None and item.get("pid") == exclude_pid:
             continue
         address = str(item.get("address", ""))
         title = str(item.get("title", "")).strip()
@@ -137,7 +141,9 @@ class HyprlandOSAdapter(OSAdapter):
 
     def list_windows(self) -> list[WindowInfo]:
         proc = self._run(["hyprctl", "clients", "-j"])
-        return parse_hyprctl_clients(proc.stdout, active_address=self._active_address())
+        return parse_hyprctl_clients(
+            proc.stdout, active_address=self._active_address(), exclude_pid=os.getpid()
+        )
 
     def focus_window(self, window_id: str) -> None:
         target = window_id if window_id.startswith("address:") else f"address:{window_id}"

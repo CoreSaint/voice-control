@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import signal
-import subprocess
 from collections import deque
 
 from rich.console import Console
@@ -32,12 +31,15 @@ class VoicePresenterPipeline:
         self.config = config
         self.adapter = adapter
         self.console = console or Console()
-        self.router = CommandRouter(config.router)
+        self.router = CommandRouter(
+            config.router, allow_type_text=config.general.allow_type_text
+        )
         self.executor = ActionExecutor(
             adapter,
             dry_run=config.general.dry_run,
             cooldown_seconds=config.general.cooldown_seconds,
             notifications=config.general.notifications,
+            allow_type_text=config.general.allow_type_text,
         )
         self.trigger_gate = SpokenTriggerGate(config.trigger)
         self.history: deque[str] = deque(maxlen=max(1, config.router.context_window_size))
@@ -47,9 +49,13 @@ class VoicePresenterPipeline:
         self._stop_requested = True
 
     def run(self) -> None:
-        signal.signal(signal.SIGINT, self.request_stop)
-        if hasattr(signal, "SIGTERM"):
-            signal.signal(signal.SIGTERM, self.request_stop)
+        if hasattr(signal, "SIGINT"):
+            try:
+                signal.signal(signal.SIGINT, self.request_stop)
+                if hasattr(signal, "SIGTERM"):
+                    signal.signal(signal.SIGTERM, self.request_stop)
+            except ValueError:
+                pass  # Not running on main thread
 
         self.console.print(
             f"[bold cyan]Voice Presenter[/bold cyan] "
@@ -127,8 +133,9 @@ class VoicePresenterPipeline:
                             f"  [dim]Skipped ({decision.source}, {decision.latency_ms:.0f} ms): "
                             f"{result.skipped_reason}[/dim]"
                         )
-                except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
+                except Exception as exc:  # noqa: BLE001 — includes Windows COMError / pywintypes
                     self.console.print(f"  [red]Action error (continuing): {exc}[/red]")
         finally:
+            stt.close()
             self.router.close()
             self.console.print("\n[bold]Stopped.[/bold]")

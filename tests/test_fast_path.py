@@ -65,14 +65,24 @@ def test_fast_path_slide_number_and_counts() -> None:
 
     multi_fwd = match_fast_path("dwa slajdy dalej")
     assert multi_fwd is not None
-    assert multi_fwd.actions[0].type == "send_key"
-    assert multi_fwd.actions[0].key == "right"
+    assert multi_fwd.actions[0].type == "ppt_slide"
+    assert multi_fwd.actions[0].ppt_command == "next"
     assert multi_fwd.actions[0].repeat == 2
 
     multi_back = match_fast_path("3 slajdy wstecz")
     assert multi_back is not None
-    assert multi_back.actions[0].key == "left"
+    assert multi_back.actions[0].type == "ppt_slide"
+    assert multi_back.actions[0].ppt_command == "previous"
     assert multi_back.actions[0].repeat == 3
+
+    # Edge cases caught by independent review
+    assert match_fast_path("pokaz slajdow") is not None
+    assert match_fast_path("pokaż slajd 5") is not None
+    first_nav = match_fast_path("przejdź na pierwszy slajd")
+    assert first_nav is not None and first_nav.actions[0].ppt_command == "first"
+    last_nav = match_fast_path("na ostatni slajd")
+    assert last_nav is not None and last_nav.actions[0].ppt_command == "last"
+    assert match_fast_path("no next slide") is None
 
 
 def test_fast_path_workspace_switch() -> None:
