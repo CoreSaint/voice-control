@@ -1,0 +1,90 @@
+"""Unit tests for the Polish & English ultra-fast deterministic matcher."""
+
+import pytest
+
+from voice_presenter.router.fast_path import match_fast_path, normalize_text
+
+
+def test_normalize_polish_diacritics() -> None:
+    assert normalize_text("Następny slajd, proszę! Łódź.") == "nastepny slajd prosze lodz"
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected_type", "expected_field", "expected_value"),
+    [
+        ("następny slajd", "ppt_slide", "ppt_command", "next"),
+        ("kolejny slajd proszę", "ppt_slide", "ppt_command", "next"),
+        ("nastepna strona", "ppt_slide", "ppt_command", "next"),
+        ("poprzedni slajd", "ppt_slide", "ppt_command", "previous"),
+        ("cofnij slajd proszę", "ppt_slide", "ppt_command", "previous"),
+        ("pierwszy slajd", "ppt_slide", "ppt_command", "first"),
+        ("ostatni slajd", "ppt_slide", "ppt_command", "last"),
+        ("rozpocznij prezentację", "ppt_slide", "ppt_command", "start"),
+        ("wyjdź z prezentacji", "ppt_slide", "ppt_command", "exit"),
+        ("czarny ekran", "ppt_slide", "ppt_command", "black_screen"),
+        ("pełny ekran", "send_key", "key", "f11"),
+        ("powiększ", "send_key", "key", "ctrl+plus"),
+        ("pomniejsz", "send_key", "key", "ctrl+minus"),
+        ("następna karta", "send_key", "key", "ctrl+tab"),
+        ("wycisz", "set_audio", "audio_action", "mute"),
+        ("głośniej", "set_audio", "audio_action", "volume_up"),
+        ("next slide please", "ppt_slide", "ppt_command", "next"),
+    ],
+)
+def test_fast_path_polish_and_english(
+    phrase: str, expected_type: str, expected_field: str, expected_value: str
+) -> None:
+    decision = match_fast_path(phrase)
+    assert decision is not None
+    assert decision.should_execute is True
+    assert decision.source == "fast_path"
+    assert len(decision.actions) == 1
+    action = decision.actions[0]
+    assert action.type == expected_type
+    assert getattr(action, expected_field) == expected_value
+
+
+def test_fast_path_slide_number_and_counts() -> None:
+    goto_num = match_fast_path("przejdź do slajdu 7")
+    assert goto_num is not None
+    assert goto_num.actions[0].ppt_command == "goto"
+    assert goto_num.actions[0].slide_number == 7
+
+    goto_word = match_fast_path("slajd numer pięć")
+    assert goto_word is not None
+    assert goto_word.actions[0].slide_number == 5
+
+    multi_fwd = match_fast_path("dwa slajdy dalej")
+    assert multi_fwd is not None
+    assert multi_fwd.actions[0].type == "send_key"
+    assert multi_fwd.actions[0].key == "right"
+    assert multi_fwd.actions[0].repeat == 2
+
+    multi_back = match_fast_path("3 slajdy wstecz")
+    assert multi_back is not None
+    assert multi_back.actions[0].key == "left"
+    assert multi_back.actions[0].repeat == 3
+
+
+def test_fast_path_workspace_switch() -> None:
+    d1 = match_fast_path("pulpit 2")
+    assert d1 is not None
+    assert d1.actions[0].type == "switch_workspace"
+    assert d1.actions[0].workspace == 2
+
+    d2 = match_fast_path("obszar roboczy trzeci")
+    assert d2 is not None
+    assert d2.actions[0].workspace == 3
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "przełącz na przeglądarkę i następny slajd",
+        "pokaż terminal z kodem",
+        "otwórz okno z wykresami",
+        "dzisiaj porozmawiamy o architekturze mikroserwisów",
+    ],
+)
+def test_fast_path_defers_complex_or_normal_speech_to_llm(phrase: str) -> None:
+    assert match_fast_path(phrase) is None

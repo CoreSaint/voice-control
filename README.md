@@ -1,0 +1,119 @@
+# Voice Presenter
+
+Cross-platform, 100% local voice controller for live presentations in **Polish** (and English).
+
+- **Develop & test on Linux (Hyprland)** via `hyprctl`, `wtype`, and `wpctl`.
+- **Run natively on Windows** via Win32 `EnumWindows`, `SendInput` (including `KEYEVENTF_UNICODE` for Polish diacritics), `pycaw` audio control, and optional **PowerPoint COM** slideshow automation (works even when PowerPoint is unfocused on a projector).
+- **Two-speed routing**:
+  1. **Fast path (~1 ms):** diacritic-tolerant Polish & English matcher for instant slide navigation (*"następny slajd"*, *"dwa slajdy dalej"*, *"slajd numer 5"*, *"poprzedni slajd"*, *"pełny ekran"*, *"wycisz"*).
+  2. **Local LLM router (~300–700 ms):** OpenAI-compatible client (Ollama, `llama-server`, LM Studio) with live open-window awareness + strict JSON Schema allowlist for multi-step or app-switching commands (*"przełącz na przeglądarkę i pokaż następną kartę"*).
+
+---
+
+## Quick Start (Linux Hyprland — Dev Machine)
+
+```bash
+cd ~/Projects/voice-presenter
+cp config.example.toml config.toml
+
+# Core CLI + fast-path + LLM router + tests
+uv sync --extra dev
+
+# Add local Polish Whisper STT (large-v3-turbo)
+uv sync --extra stt
+
+# Optional: add openWakeWord low-CPU wake-word engine
+uv sync --extra wakeword
+```
+
+### Verify & Test Without Touching Your Desktop
+
+```bash
+# Check OS adapter, microphone, STT packages, and LLM endpoint
+uv run voice-presenter doctor
+
+# Inspect open windows seen by the router
+uv run voice-presenter windows
+
+# Test Polish fast-path routing (dry-run by default)
+uv run voice-presenter test-command "następny slajd proszę"
+uv run voice-presenter test-command "dwa slajdy dalej"
+
+# Test trigger gate + window-aware LLM routing against your local llama-server (:18765)
+VOICE_PRESENTER_LLM_URL=http://127.0.0.1:18765/v1 \
+VOICE_PRESENTER_LLM_MODEL=gemma26 \
+uv run voice-presenter test-command --check-trigger "Komputer, przełącz na przeglądarkę i następna karta"
+
+# Run live listener in dry-run mode first
+uv run voice-presenter run --dry-run
+```
+
+---
+
+## Quick Start (Windows — Presentation Machine)
+
+1. Clone this repository on the Windows machine:
+   ```powershell
+   git clone https://github.com/CoreSaint/voice-presenter.git
+   cd voice-presenter
+   ```
+2. Install [Ollama for Windows](https://ollama.com/download/windows) (or `llama-server.exe`) and run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1
+   ```
+3. Run a dry-run rehearsal:
+   ```powershell
+   uv run voice-presenter run --dry-run
+   ```
+4. Go live:
+   ```powershell
+   uv run voice-presenter run --mode presentation
+   ```
+
+---
+
+## Trigger Modes
+
+Configure in `config.toml` or pass `--mode`:
+
+| Mode | How it triggers | Best for |
+|---|---|---|
+| `prefix` | Listens via VAD + Polish Whisper; fires only when speech starts with a prefix (*"Komputer, ..."*, *"Asystent, ..."*) | Zero accidental triggers while speaking Polish |
+| `presentation` | Prefix triggers **plus** natural Polish slide cues (*"następny slajd"*, *"poprzedni slajd"*) without saying a robot name | Smooth live presentations |
+| `wakeword` | Ultra-light `openWakeWord` (~1–2% CPU); Whisper only runs after hearing the wake word | Longest battery / silent fan |
+
+---
+
+## Benchmarked Local Models (Polish, 16-Case Presentation Suite)
+
+- **STT:** `large-v3-turbo` with `language = "pl"` (or `medium` on CPU-only laptops)
+- **Router LLM (tested on AMD Radeon 860M Vulkan, `Q4_K_M`, compact JSON schema + dynamic window-ID enum):**
+  - **`gemma4:e4b`** *(default)* — **15/16 (93.8%)**, 3/3 safety, ~2.7 s p50 on iGPU (~0.3–0.6 s on discrete GPU)
+  - **`bielik-11b-v3.2`** — **15/16 (93.8%)**, 3/3 safety, strongest native Polish nuance (recommended if the Windows machine has a discrete NVIDIA GPU)
+  - **`ministral-3:3b`** — **13/16 (81.2%)**, fastest & lightest (~2.0 GB, ~2.1 s p50 on iGPU)
+
+Full benchmark harness and JSON/HTML results live in `bench/`.
+
+---
+
+## Project Layout
+
+```text
+src/voice_presenter/
+├── adapters/
+│   ├── base.py             # Cross-platform OSAdapter interface + MockOSAdapter
+│   ├── linux_hyprland.py   # Hyprland (hyprctl, wtype, wpctl)
+│   └── windows.py          # Windows native (Win32 EnumWindows, SendInput, pycaw, PowerPoint COM)
+├── audio/
+│   ├── capture.py          # Cross-platform PipeWire/WASAPI mic capture + VAD
+│   ├── stt.py              # faster-whisper (Polish large-v3-turbo) + OpenAI Whisper API
+│   └── triggers.py         # SpokenTriggerGate (prefix/presentation) + openWakeWord
+├── router/
+│   ├── fast_path.py        # <1 ms Polish & English deterministic slide/audio matcher
+│   └── llm_router.py       # OpenAI-compatible strict JSON Schema router with live window list
+├── config.py               # TOML + env config
+├── executor.py             # Allowlisted executor with cooldown & dry-run
+├── models.py               # Flat Pydantic schemas optimized for 3B–8B models
+├── pipeline.py             # Live audio -> STT -> router -> action loop
+└── cli.py                  # Typer CLI (run, test-command, windows, devices, doctor)
+```

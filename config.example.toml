@@ -1,0 +1,102 @@
+# Voice Presenter configuration
+# Copy this file to `config.toml` and adjust for your machine.
+
+[general]
+# Primary speech language ("pl" for Polish, "en" for English)
+language = "pl"
+# When true, logs planned actions without sending real keystrokes or switching windows
+dry_run = false
+# Minimum seconds between executed commands (prevents double triggers)
+cooldown_seconds = 0.8
+# Show desktop notifications (disable on single-screen presentations so the audience won't see toasts)
+notifications = false
+
+[trigger]
+# Modes:
+#   "prefix"       -> listens continuously via VAD+Whisper, executes only when speech starts with a trigger word
+#   "presentation" -> prefix triggers PLUS natural slide cues ("następny slajd", "poprzedni slajd") without prefix
+#   "wakeword"     -> low-CPU openWakeWord audio detector; only transcribes after hearing the wake word
+mode = "prefix"
+
+# Spoken trigger prefixes (matched case-insensitively & diacritic-insensitively)
+prefixes = ["komputer", "asystent", "hej komputer", "hej asystent", "slajd", "presenter"]
+
+# Natural cue phrases allowed WITHOUT a prefix when mode = "presentation"
+presentation_cues = [
+    "następny slajd",
+    "kolejny slajd",
+    "poprzedni slajd",
+    "cofnij slajd",
+    "pierwszy slajd",
+    "ostatni slajd",
+    "pełny ekran",
+    "koniec prezentacji",
+]
+
+# Wake-word settings (used only when mode = "wakeword")
+wakeword_model = "hey_jarvis"
+wakeword_threshold = 0.5
+
+[audio]
+# Audio input device index or substring match (empty = system default microphone)
+device = ""
+sample_rate = 16000
+# Energy VAD threshold (RMS, 0.005–0.04 depending on mic gain and room noise)
+vad_rms_threshold = 0.015
+# Seconds of silence that end a spoken utterance
+silence_duration_s = 0.65
+# Ignore very short noises/clicks shorter than this
+min_speech_s = 0.35
+# Hard cap per captured utterance
+max_speech_s = 8.0
+# Pre-roll audio kept before VAD triggers so the first syllable is not clipped
+pre_roll_s = 0.3
+
+[stt]
+# Backends:
+#   "faster_whisper" -> cross-platform local Whisper (recommended for Windows & Linux)
+#   "openai_api"     -> remote/local Whisper HTTP server (/v1/audio/transcriptions)
+backend = "faster_whisper"
+
+# For Polish on 16–32 GB RAM: "large-v3-turbo" (best accuracy/speed) or "medium" (lighter CPU)
+model = "large-v3-turbo"
+# "auto" picks CUDA when available, otherwise CPU int8
+device = "auto"
+compute_type = "auto"
+
+# Polish vocabulary hint dramatically improves short command recognition
+initial_prompt = "Komputer, asystent, następny slajd, kolejny slajd, poprzedni slajd, cofnij slajd, pierwszy slajd, ostatni slajd, przełącz na przeglądarkę, przełącz na prezentację, pełny ekran, wyjdź z prezentacji, powiększ, pomniejsz, wycisz, głośniej, ciszej, pulpit."
+
+# Only used if backend = "openai_api"
+api_url = "http://127.0.0.1:8000/v1/audio/transcriptions"
+api_key = ""
+
+[router]
+# Run ultra-fast deterministic Polish/English matcher before calling the LLM (~1 ms)
+enable_fast_path = true
+# Fall back to local LLM for natural / multi-step / window-aware commands
+enable_llm = true
+
+# OpenAI-compatible chat completions endpoint:
+#   Ollama (Windows/Linux): http://127.0.0.1:11434/v1
+#   Your local llama-server: http://127.0.0.1:18765/v1
+#   LM Studio:               http://127.0.0.1:1234/v1
+llm_base_url = "http://127.0.0.1:11434/v1"
+llm_api_key = "local"
+
+# Benchmarked top models for Polish + JSON tool calling (on 16-case suite):
+#   "gemma4:e4b"          (best overall balance: fast, accurate, 3/3 safe)
+#   "ministral-3:3b"      (fastest & lightest: ~2 GB, great for CPU/iGPU)
+#   "bielik-11b-v3.2"     (highest Polish accuracy; best on discrete NVIDIA GPU)
+llm_model = "gemma4:e4b"
+
+# Seconds to wait for the LLM router before aborting safely
+llm_timeout_s = 8.0
+# Minimum LLM confidence required to execute an action
+min_confidence = 0.70
+# Pass JSON Schema response_format to enforce valid JSON on Ollama / llama.cpp
+use_structured_output = true
+# Keep recent spoken utterances as context (for "przełącz tam", "jeszcze raz", etc.)
+context_window_size = 4
+# Disable reasoning/thinking tokens on models like Qwen3 for lower latency
+disable_thinking = true

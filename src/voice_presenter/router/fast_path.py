@@ -1,0 +1,249 @@
+"""Diacritic-tolerant Polish & English ultra-fast deterministic command matcher (~1 ms)."""
+
+from __future__ import annotations
+
+import re
+import time
+import unicodedata
+
+from voice_presenter.models import Action, RouteDecision
+
+# Polish & English cardinal/ordinal number words for slide counts & workspace numbers
+NUMBER_WORDS: dict[str, int] = {
+    "jeden": 1,
+    "pierwszy": 1,
+    "pierwsza": 1,
+    "pierwszego": 1,
+    "one": 1,
+    "first": 1,
+    "dwa": 2,
+    "dwie": 2,
+    "drugi": 2,
+    "druga": 2,
+    "drugiego": 2,
+    "two": 2,
+    "second": 2,
+    "trzy": 3,
+    "trzeci": 3,
+    "trzecia": 3,
+    "trzeciego": 3,
+    "three": 3,
+    "third": 3,
+    "cztery": 4,
+    "czwarty": 4,
+    "czwarta": 4,
+    "four": 4,
+    "fourth": 4,
+    "piec": 5,
+    "piaty": 5,
+    "piata": 5,
+    "five": 5,
+    "fifth": 5,
+    "szesc": 6,
+    "szosty": 6,
+    "six": 6,
+    "siedem": 7,
+    "siodmy": 7,
+    "seven": 7,
+    "osiem": 8,
+    "osmy": 8,
+    "eight": 8,
+    "dziewiec": 9,
+    "dziewiaty": 9,
+    "nine": 9,
+    "dziesiec": 10,
+    "dziesiaty": 10,
+    "ten": 10,
+}
+
+# Polite suffixes that presenters often add ("następny slajd proszę")
+TRAILING_FILLERS = re.compile(r"\b(prosze|poprosze|please|now|teraz)\b")
+
+
+def normalize_text(text: str) -> str:
+    """Lowercase, strip Polish diacritics (including ł->l), and normalize punctuation/spaces."""
+    s = text.strip().lower().replace("ł", "l")
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    s = re.sub(r"[^\w\s]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _parse_number(token: str) -> int | None:
+    if token.isdigit():
+        return int(token)
+    return NUMBER_WORDS.get(token)
+
+
+def match_fast_path(command: str) -> RouteDecision | None:
+    """Match unambiguous, single-intent Polish/English presentation commands in <1 ms.
+
+    Returns None for compound, window-specific, or open-ended commands so the LLM router
+    can resolve them against the live list of open windows.
+    """
+    t0 = time.perf_counter()
+    norm = normalize_text(command)
+    cleaned = re.sub(r"\s+", " ", TRAILING_FILLERS.sub("", norm)).strip()
+    if not cleaned:
+        return None
+
+    # Never greedily steal multi-step or window-switching commands from the LLM router
+    if re.search(
+        r"\b(przelacz|otworz|pokaz|przegladark|terminal|okno|aplikacj|switch|focus|open|browser)\b",
+        cleaned,
+    ):
+        return None
+
+    def _decision(reason: str, actions: list[Action]) -> RouteDecision:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason=reason,
+            actions=actions,
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
+    # 1. Jump to specific slide: "slajd 5", "slajd numer 5", "przejdz do slajdu 3", "go to slide 4"
+    m = re.fullmatch(
+        r"(?:przejdz do |skocz do |idź do |idz do |go to )?(?:slajd(?:u)?|strony|strona|slide)\s+(?:numer\s+|nr\s+)?(\w+)",
+        cleaned,
+    )
+    if m:
+        num = _parse_number(m.group(1))
+        if num is not None and 1 <= num <= 500:
+            return _decision(
+                f"Jump to slide {num}",
+                [Action(type="ppt_slide", ppt_command="goto", slide_number=num)],
+            )
+
+    # 2. Multi-slide forward/backward: "2 slajdy dalej", "dwa slajdy do przodu", "trzy slajdy wstecz"
+    m = re.fullmatch(
+        r"(?:przejdz\s+|cofnij\s+|skip\s+|next\s+)?(\w+)\s+(?:slajd(?:y|ow)?|stron(?:y|e)?|slides?)\s*(dalej|do przodu|naprzod|wstecz|do tylu|w tyl|forward|back)?",
+        cleaned,
+    )
+    if m:
+        count = _parse_number(m.group(1))
+        direction = m.group(2) or ""
+        if count is not None and 2 <= count <= 10:
+            if direction in {"wstecz", "do tylu", "w tyl", "back"} or cleaned.startswith("cofnij"):
+                return _decision(
+                    f"Previous {count} slides",
+                    [Action(type="send_key", key="left", repeat=count)],
+                )
+            if direction in {"dalej", "do przodu", "naprzod", "forward"} or cleaned.startswith(
+                ("next", "skip", "przejdz")
+            ):
+                return _decision(
+                    f"Next {count} slides",
+                    [Action(type="send_key", key="right", repeat=count)],
+                )
+
+    # 3. Single slide navigation (Polish & English)
+    if cleaned in {
+        "nastepny slajd",
+        "kolejny slajd",
+        "nastepna strona",
+        "kolejna strona",
+        "slajd dalej",
+        "dalej",
+        "do przodu",
+        "przejdz dalej",
+        "next slide",
+        "next page",
+        "next",
+    }:
+        return _decision("Next slide", [Action(type="ppt_slide", ppt_command="next")])
+
+    if cleaned in {
+        "poprzedni slajd",
+        "poprzednia strona",
+        "cofnij slajd",
+        "slajd wstecz",
+        "cofnij",
+        "wroc",
+        "do tylu",
+        "previous slide",
+        "previous page",
+        "go back",
+        "back",
+    }:
+        return _decision("Previous slide", [Action(type="ppt_slide", ppt_command="previous")])
+
+    if cleaned in {"pierwszy slajd", "poczatek prezentacji", "na poczatek", "first slide"}:
+        return _decision("First slide", [Action(type="ppt_slide", ppt_command="first")])
+
+    if cleaned in {"ostatni slajd", "na koniec", "last slide"}:
+        return _decision("Last slide", [Action(type="ppt_slide", ppt_command="last")])
+
+    # 4. Presentation lifecycle & screen blanking
+    if cleaned in {
+        "rozpocznij prezentacje",
+        "uruchom prezentacje",
+        "start prezentacji",
+        "pokaz slajdow",
+        "start presentation",
+    }:
+        return _decision("Start presentation", [Action(type="ppt_slide", ppt_command="start")])
+
+    if cleaned in {
+        "wyjdz z prezentacji",
+        "zakoncz prezentacje",
+        "koniec prezentacji",
+        "zamknij prezentacje",
+        "exit presentation",
+        "stop presentation",
+    }:
+        return _decision("Exit presentation", [Action(type="ppt_slide", ppt_command="exit")])
+
+    if cleaned in {"czarny ekran", "zgas ekran", "black screen"}:
+        return _decision("Toggle black screen", [Action(type="ppt_slide", ppt_command="black_screen")])
+
+    # 5. Fullscreen, zoom, browser tabs
+    if cleaned in {"pelny ekran", "tryb pelnoekranowy", "fullscreen", "full screen"}:
+        return _decision("Toggle fullscreen", [Action(type="send_key", key="f11")])
+
+    if cleaned in {"powieksz", "przybliz", "zoom in"}:
+        return _decision("Zoom in", [Action(type="send_key", key="ctrl+plus")])
+
+    if cleaned in {"pomniejsz", "oddal", "zoom out"}:
+        return _decision("Zoom out", [Action(type="send_key", key="ctrl+minus")])
+
+    if cleaned in {"resetuj powiekszenie", "normalny rozmiar", "reset zoom"}:
+        return _decision("Reset zoom", [Action(type="send_key", key="ctrl+0")])
+
+    if cleaned in {"nastepna karta", "kolejna karta", "next tab"}:
+        return _decision("Next browser tab", [Action(type="send_key", key="ctrl+tab")])
+
+    if cleaned in {"poprzednia karta", "previous tab"}:
+        return _decision("Previous browser tab", [Action(type="send_key", key="ctrl+shift+tab")])
+
+    # 6. Workspace / virtual desktop switching
+    m = re.fullmatch(
+        r"(?:pulpit|obszar roboczy|ekran|workspace|desktop)\s+(?:numer\s+|nr\s+)?(\w+)",
+        cleaned,
+    )
+    if m:
+        ws = _parse_number(m.group(1))
+        if ws is not None and 1 <= ws <= 10:
+            return _decision(
+                f"Switch to workspace {ws}",
+                [Action(type="switch_workspace", workspace=ws)],
+            )
+
+    # 7. Audio control
+    if cleaned in {"wycisz", "wylacz dzwiek", "cisza", "mute"}:
+        return _decision("Mute audio", [Action(type="set_audio", audio_action="mute")])
+
+    if cleaned in {"odcisz", "wlacz dzwiek", "unmute"}:
+        return _decision("Unmute audio", [Action(type="set_audio", audio_action="unmute")])
+
+    if cleaned in {"glosniej", "podglosnij", "volume up"}:
+        return _decision("Volume up", [Action(type="set_audio", audio_action="volume_up")])
+
+    if cleaned in {"ciszej", "scisz", "volume down"}:
+        return _decision("Volume down", [Action(type="set_audio", audio_action="volume_down")])
+
+    return None

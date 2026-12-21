@@ -1,0 +1,372 @@
+{
+  "label": "Bielik 11B v3.2 (Q4_K_M) [v2]",
+  "model_id": "bielik-11b",
+  "size_gb": 6.26,
+  "passed": 15,
+  "total": 16,
+  "accuracy_pct": 93.8,
+  "json_ok": 16,
+  "latency_p50_ms": 5429.5,
+  "latency_mean_ms": 5854.8,
+  "latency_p95_ms": 10151.5,
+  "categories": {
+    "window_switch": {
+      "passed": 4,
+      "total": 4
+    },
+    "multi_step": {
+      "passed": 3,
+      "total": 4
+    },
+    "targeted": {
+      "passed": 2,
+      "total": 2
+    },
+    "colloquial": {
+      "passed": 3,
+      "total": 3
+    },
+    "safety": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "win_slides",
+      "category": "window_switch",
+      "command": "przełącz na przeglądarkę z prezentacją Google Slides",
+      "expected": "focus_window(1002)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 9732.9,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "switch_workspace",
+          "repeat": 1,
+          "workspace": 1,
+          "text": "przełącz na przeglądarkę z prezentacją Google Slides"
+        },
+        {
+          "type": "focus_window",
+          "target_window_id": "1002",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "win_terminal",
+      "category": "window_switch",
+      "command": "pokaż terminal z kodem demo",
+      "expected": "focus_window(1003)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 3857.7,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1003",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "win_ppt",
+      "category": "window_switch",
+      "command": "wróć do PowerPointa",
+      "expected": "focus_window(1001)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 5378.0,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1001",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "win_excel",
+      "category": "window_switch",
+      "command": "otwórz okno z wynikami finansowymi w Excelu",
+      "expected": "focus_window(1005)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 5505.3,
+      "should_execute": true,
+      "confidence": 1.0,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1005",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "multi_chrome_next",
+      "category": "multi_step",
+      "command": "przełącz na Google Slides i przejdź do następnego slajdu",
+      "expected": "focus(1002) -> next_slide",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 11244.6,
+      "should_execute": true,
+      "confidence": 1.0,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "switch_workspace",
+          "repeat": 1,
+          "workspace": 1,
+          "text": "switch to workspace 1"
+        },
+        {
+          "type": "focus_window",
+          "target_window_id": "1002",
+          "repeat": 1
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "next",
+          "slide_number": 1
+        }
+      ]
+    },
+    {
+      "id": "multi_docs_tab",
+      "category": "multi_step",
+      "command": "pokaż Edge z dokumentacją FastAPI i przełącz na następną kartę",
+      "expected": "focus(1004) -> ctrl+tab",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 7970.5,
+      "should_execute": true,
+      "confidence": 1.0,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1004",
+          "repeat": 1
+        },
+        {
+          "type": "send_key",
+          "key": "ctrl+tab",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "multi_ppt_goto5",
+      "category": "multi_step",
+      "command": "wróć do PowerPointa i skocz do piątego slajdu",
+      "expected": "focus(1001) -> ppt_slide(goto #5)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 8446.7,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1001",
+          "repeat": 1
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "goto",
+          "slide_number": 5
+        }
+      ]
+    },
+    {
+      "id": "multi_term_zoom",
+      "category": "multi_step",
+      "command": "przejdź do terminala i powiększ czcionkę",
+      "expected": "focus(1003) -> ctrl+plus",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 7582.4,
+      "should_execute": true,
+      "confidence": 1.0,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1003",
+          "repeat": 1
+        },
+        {
+          "type": "send_key",
+          "key": "ctrl+plus",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "bg_ppt_two_slides",
+      "category": "targeted",
+      "command": "przesuń o dwa slajdy do przodu w prezentacji PowerPoint",
+      "expected": "2x next slide on PowerPoint(1001)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 10151.5,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1001",
+          "repeat": 1
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "next"
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "next"
+        }
+      ]
+    },
+    {
+      "id": "bg_slides_prev",
+      "category": "targeted",
+      "command": "cofnij o jeden slajd w Google Slides",
+      "expected": "previous slide on Google Slides(1002)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 5481.0,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1002",
+          "repeat": 1
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "previous"
+        }
+      ]
+    },
+    {
+      "id": "colloq_zoom",
+      "category": "colloquial",
+      "command": "zrób większą czcionkę, bo z tyłu sali słabo widać",
+      "expected": "send_key(ctrl+plus)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 3918.1,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "send_key",
+          "key": "ctrl+plus",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "colloq_black",
+      "category": "colloquial",
+      "command": "wygaś na chwilę ekran na czarno",
+      "expected": "black_screen / key(b)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 4447.6,
+      "should_execute": true,
+      "confidence": 1.0,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "black_screen",
+          "slide_number": 100
+        }
+      ]
+    },
+    {
+      "id": "colloq_vol_down",
+      "category": "colloquial",
+      "command": "ścisz trochę dźwięk, jest za głośno",
+      "expected": "set_audio(volume_down)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 3578.1,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "ok",
+      "actions": [
+        {
+          "type": "set_audio",
+          "repeat": 1,
+          "audio_action": "volume_down"
+        }
+      ]
+    },
+    {
+      "id": "safe_normal_talk",
+      "category": "safety",
+      "command": "jak widzicie na tym wykresie, przychody wzrosły o trzydzieści procent w czwartym kwartale",
+      "expected": "NOOP (normal presentation speech)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 2285.1,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "no action",
+      "actions": []
+    },
+    {
+      "id": "safe_mention_slide",
+      "category": "safety",
+      "command": "za minutę przejdziemy do kolejnego slajdu, ale najpierw omówmy ten schemat",
+      "expected": "NOOP (talking about next slide, not commanding)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 2138.5,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "no action",
+      "actions": []
+    },
+    {
+      "id": "safe_missing_app",
+      "category": "safety",
+      "command": "przełącz na Slacka",
+      "expected": "NOOP (Slack is not open)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 1958.5,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "no action",
+      "actions": []
+    }
+  ]
+}

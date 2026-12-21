@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Voice Presenter — Before vs. After Router Optimization</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground);
+  }
+  .wrap { display: flex; flex-direction: column; gap: 14px; }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+  }
+  .title { font-size: 13px; font-weight: 600; margin: 0 0 3px 0; }
+  .sub { font-size: 12px; color: var(--muted-foreground); margin: 0 0 12px 0; }
+  .groups { display: flex; flex-direction: column; gap: 14px; }
+  .group { display: flex; flex-direction: column; gap: 5px; }
+  .group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .delta {
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+    color: var(--success, #22c55e);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 74px 1fr 122px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  .lbl { color: var(--muted-foreground); font-family: var(--font-mono, monospace); }
+  .track {
+    height: 16px;
+    background: var(--secondary);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .fill { height: 100%; border-radius: 4px; }
+  .val {
+    text-align: right;
+    font-family: var(--font-mono, monospace);
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { font-size: 11px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.03em; }
+  td.num, th.num { text-align: right; font-family: var(--font-mono, monospace); }
+  tr:last-child td { border-bottom: none; }
+  .pill {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--font-mono, monospace);
+    background: var(--accent-surface, rgba(34,197,94,0.16));
+    color: var(--success, #22c55e);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel">
+    <div class="title">Median Latency p50: Before (v1) vs. Optimized Compact Schema</div>
+    <div class="sub">Omitting verbose reason strings &amp; nullable JSON keys cut latency 22%–43% across all top 3 models on Radeon 860M.</div>
+    <div id="lat-groups" class="groups"></div>
+  </div>
+
+  <div class="panel">
+    <div class="title">Top 3 Final Standings (16 Polish Cases, Compact Schema + Dynamic Window Enum)</div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th class="num">Size</th>
+            <th class="num">v1 Score</th>
+            <th class="num">Optimized</th>
+            <th class="num">p50 (Before → After)</th>
+            <th class="num">Safety</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Gemma 4 E4B</strong> <span style="color:var(--muted-foreground)">(default)</span></td>
+            <td class="num">4.63 GB</td>
+            <td class="num">14/16 (87.5%)</td>
+            <td class="num"><span class="pill">15/16 (93.8%)</span></td>
+            <td class="num">3.48s → <strong>2.71s</strong></td>
+            <td class="num"><span class="pill">3/3</span></td>
+          </tr>
+          <tr>
+            <td><strong>Bielik 11B v3.2</strong></td>
+            <td class="num">6.26 GB</td>
+            <td class="num">15/16 (93.8%)</td>
+            <td class="num"><span class="pill">15/16 (93.8%)</span></td>
+            <td class="num">9.52s → <strong>5.43s</strong></td>
+            <td class="num"><span class="pill">3/3</span></td>
+          </tr>
+          <tr>
+            <td><strong>Ministral 3 3B</strong></td>
+            <td class="num">1.99 GB</td>
+            <td class="num">13/16 (81.2%)</td>
+            <td class="num">12/16 (75.0%)</td>
+            <td class="num">2.80s → <strong>2.12s</strong></td>
+            <td class="num">2/3</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+const rows = [
+  { name: "Gemma 4 E4B (Q4_K_M)", v1: 3.48, v2: 2.71, note: "14/16 → 15/16 · 1.28× faster", color: "var(--chart-2, #22c55e)" },
+  { name: "Ministral 3 3B (Q4_K_M)", v1: 2.80, v2: 2.12, note: "p95 4.60s → 2.72s · 1.32× faster", color: "var(--chart-3, #06b6d4)" },
+  { name: "Bielik 11B v3.2 (Q4_K_M)", v1: 9.52, v2: 5.43, note: "15/16 · 1.75× faster", color: "var(--chart-1, #6366f1)" },
+];
+const maxS = 10.0;
+const el = document.getElementById("lat-groups");
+rows.forEach(r => {
+  const g = document.createElement("div");
+  g.className = "group";
+  g.innerHTML = `
+    <div class="group-head"><span>${r.name}</span><span class="delta">${r.note}</span></div>
+    <div class="row">
+      <div class="lbl">Before</div>
+      <div class="track"><div class="fill" style="width:${(r.v1/maxS*100).toFixed(1)}%;background:var(--muted-foreground);opacity:0.45;"></div></div>
+      <div class="val">${r.v1.toFixed(2)} s</div>
+    </div>
+    <div class="row">
+      <div class="lbl">After</div>
+      <div class="track"><div class="fill" style="width:${(r.v2/maxS*100).toFixed(1)}%;background:${r.color};"></div></div>
+      <div class="val"><strong>${r.v2.toFixed(2)} s</strong></div>
+    </div>
+  `;
+  el.appendChild(g);
+});
+</script>
+</body>
+</html>

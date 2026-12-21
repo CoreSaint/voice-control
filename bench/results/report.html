@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Polish Voice Presenter — Local LLM Router Benchmark</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground);
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 560px) {
+    .kpis { grid-template-columns: 1fr; }
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 14px 16px;
+  }
+  .kpi-tag {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted-foreground);
+    margin-bottom: 4px;
+  }
+  .kpi-val {
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .kpi-sub {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    margin-top: 4px;
+    font-family: var(--font-mono, monospace);
+  }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 0 4px 0;
+  }
+  .panel-sub {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    margin: 0 0 12px 0;
+  }
+  .bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 165px 1fr 124px;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+  @media (max-width: 560px) {
+    .bar-row { grid-template-columns: 120px 1fr 86px; }
+  }
+  .bar-label {
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bar-track {
+    height: 20px;
+    background: var(--secondary);
+    border-radius: 5px;
+    overflow: hidden;
+    position: relative;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 5px;
+  }
+  .bar-meta {
+    text-align: right;
+    font-family: var(--font-mono, monospace);
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  .scatter-wrap {
+    width: 100%;
+    height: 250px;
+  }
+  svg.scatter {
+    width: 100%;
+    height: 250px;
+    display: block;
+  }
+  .tbl-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    white-space: nowrap;
+  }
+  th {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  td.num, th.num {
+    text-align: right;
+    font-family: var(--font-mono, monospace);
+  }
+  tr:last-child td { border-bottom: none; }
+  .pill {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: var(--font-mono, monospace);
+  }
+  .pill-good { background: var(--accent-surface, rgba(34,197,94,0.16)); color: var(--success, #22c55e); }
+  .pill-warn { background: var(--warning-surface, rgba(245,158,11,0.16)); color: var(--warning, #f59e0b); }
+  .pill-bad  { background: var(--destructive-surface, rgba(239,68,68,0.16)); color: var(--destructive, #ef4444); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-tag">Best Overall Balance</div>
+      <div class="kpi-val">Gemma 4 E4B</div>
+      <div class="kpi-sub">14/16 (87.5%) · 3.48s p50 · 3/3 safe</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-tag">Highest Polish Accuracy</div>
+      <div class="kpi-val">Bielik 11B v3.2</div>
+      <div class="kpi-sub">15/16 (93.8%) · 9.52s p50 · 3/3 safe</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-tag">Fastest &amp; Lightest</div>
+      <div class="kpi-val">Ministral 3 3B</div>
+      <div class="kpi-sub">13/16 (81.2%) · 2.80s p50 · 1.99 GB</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">Accuracy vs. Latency Trade-off (16 Polish Presentation Cases, Radeon 860M Vulkan0)</div>
+    <div class="panel-sub">Top-left is ideal (higher accuracy, lower latency). Bubble size reflects GGUF file size.</div>
+    <div class="scatter-wrap">
+      <svg id="scatter" class="scatter" viewBox="0 0 680 250" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">Polish Routing Accuracy (16 Cases, Fast-Path Bypassed)</div>
+    <div class="panel-sub">Measured with strict JSON Schema grammar and live 5-window state on llama.cpp b13501-rdna35.</div>
+    <div id="acc-bars" class="bar-list"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">Detailed Breakdown by Category &amp; Speed</div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Model (GGUF)</th>
+            <th class="num">Size</th>
+            <th class="num">Score</th>
+            <th class="num">JSON</th>
+            <th class="num">Safety</th>
+            <th class="num">p50</th>
+            <th class="num">Decode</th>
+          </tr>
+        </thead>
+        <tbody id="detail-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const data = [
+  { name: "Bielik 11B v3.2",   quant: "Q4_K_M", size: 6.26, passed: 15, total: 16, acc: 93.8, json: 16, safe: "3/3", p50: 9518, tps: 11.9, color: "var(--chart-1, #6366f1)", lx: -10, ly: -14, anchor: "end" },
+  { name: "Gemma 4 E4B",       quant: "Q4_K_M", size: 4.63, passed: 14, total: 16, acc: 87.5, json: 16, safe: "3/3", p50: 3483, tps: 26.7, color: "var(--chart-2, #22c55e)", lx: 12,  ly: -10, anchor: "start" },
+  { name: "Ministral 3 3B",    quant: "Q4_K_M", size: 1.99, passed: 13, total: 16, acc: 81.2, json: 16, safe: "3/3", p50: 2795, tps: 33.6, color: "var(--chart-3, #06b6d4)", lx: 10,  ly: 16,  anchor: "start" },
+  { name: "Ministral 3 8B",    quant: "Q4_K_M", size: 4.84, passed: 13, total: 16, acc: 81.2, json: 16, safe: "2/3", p50: 5830, tps: 16.2, color: "var(--chart-4, #f59e0b)", lx: 12,  ly: 4,   anchor: "start" },
+  { name: "Qwen3 4B Instruct", quant: "Q4_K_M", size: 2.32, passed: 11, total: 16, acc: 68.8, json: 16, safe: "2/3", p50: 3338, tps: 31.4, color: "var(--chart-5, #a855f7)", lx: 12,  ly: 4,   anchor: "start" },
+  { name: "Qwen2.5 7B",        quant: "Q4_K_M", size: 4.36, passed: 4,  total: 16, acc: 25.0, json: 16, safe: "2/3", p50: 5385, tps: 17.7, color: "var(--chart-6, #ef4444)", lx: 12,  ly: 4,   anchor: "start" },
+  { name: "Bielik 4.5B v3.0",  quant: "Q8_0",   size: 4.71, passed: 3,  total: 16, acc: 18.8, json: 0,  safe: "3/3", p50: 7945, tps: 15.2, color: "var(--muted-foreground, #94a3b8)", lx: -12, ly: 4, anchor: "end" },
+];
+
+// 1. Accuracy bars
+const barsEl = document.getElementById("acc-bars");
+data.forEach(d => {
+  const row = document.createElement("div");
+  row.className = "bar-row";
+  row.innerHTML = `
+    <div class="bar-label">${d.name}</div>
+    <div class="bar-track"><div class="bar-fill" style="width:${d.acc}%;background:${d.color};"></div></div>
+    <div class="bar-meta">${d.passed}/${d.total} (${d.acc.toFixed(1)}%)</div>
+  `;
+  barsEl.appendChild(row);
+});
+
+// 2. Detail table
+const tbody = document.getElementById("detail-rows");
+data.forEach(d => {
+  const scCls = d.acc >= 80 ? "pill-good" : d.acc >= 60 ? "pill-warn" : "pill-bad";
+  const sfCls = d.safe === "3/3" ? "pill-good" : "pill-warn";
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td><strong>${d.name}</strong> <span style="color:var(--muted-foreground)">${d.quant}</span></td>
+    <td class="num">${d.size.toFixed(2)} GB</td>
+    <td class="num"><span class="pill ${scCls}">${d.passed}/${d.total} (${d.acc.toFixed(1)}%)</span></td>
+    <td class="num">${d.json}/16</td>
+    <td class="num"><span class="pill ${sfCls}">${d.safe}</span></td>
+    <td class="num">${(d.p50/1000).toFixed(2)} s</td>
+    <td class="num">${d.tps.toFixed(1)} t/s</td>
+  `;
+  tbody.appendChild(tr);
+});
+
+// 3. Scatter SVG (x = p50 latency 0..10.5s, y = accuracy 0..100%)
+const svg = document.getElementById("scatter");
+const pad = { l: 48, r: 24, t: 18, b: 36 };
+const W = 680, H = 250;
+const plotW = W - pad.l - pad.r;
+const plotH = H - pad.t - pad.b;
+const maxX = 10.5;
+
+const xPos = s => pad.l + (s / maxX) * plotW;
+const yPos = pct => pad.t + (1 - pct / 100) * plotH;
+
+let html = "";
+// Sweet-spot highlight zone (<= 4.5s, >= 75%)
+html += `<rect x="${xPos(0)}" y="${yPos(100)}" width="${xPos(4.5)-xPos(0)}" height="${yPos(75)-yPos(100)}" fill="var(--success, #22c55e)" opacity="0.07" rx="4" />`;
+html += `<text x="${xPos(0.2)}" y="${yPos(94)}" font-size="10.5" fill="var(--success, #22c55e)" font-weight="600">Sweet spot (fast + accurate)</text>`;
+
+// Horizontal grid
+[0, 25, 50, 75, 100].forEach(v => {
+  const y = yPos(v);
+  html += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="var(--border)" stroke-dasharray="${v===0?'':'3,3'}" />`;
+  html += `<text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="var(--muted-foreground)">${v}%</text>`;
+});
+// Vertical grid
+[0, 2, 4, 6, 8, 10].forEach(s => {
+  const x = xPos(s);
+  html += `<line x1="${x}" y1="${pad.t}" x2="${x}" y2="${H - pad.b}" stroke="var(--border)" stroke-dasharray="${s===0?'':'3,3'}" />`;
+  html += `<text x="${x}" y="${H - pad.b + 15}" text-anchor="middle" font-size="10.5" fill="var(--muted-foreground)">${s}s</text>`;
+});
+// Axis titles
+html += `<text x="${pad.l + plotW/2}" y="${H - 4}" text-anchor="middle" font-size="11" fill="var(--muted-foreground)">Median Latency p50 (seconds, lower is faster)</text>`;
+
+// Data points
+data.forEach(d => {
+  const cx = xPos(d.p50 / 1000);
+  const cy = yPos(d.acc);
+  const r = 5 + Math.sqrt(d.size) * 2.2;
+  html += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${d.color}" opacity="0.88" stroke="var(--card)" stroke-width="1.5" />`;
+  html += `<text x="${(cx + d.lx).toFixed(1)}" y="${(cy + d.ly).toFixed(1)}" text-anchor="${d.anchor}" font-size="11" font-weight="600" fill="var(--foreground)">${d.name}</text>`;
+});
+svg.innerHTML = html;
+</script>
+</body>
+</html>

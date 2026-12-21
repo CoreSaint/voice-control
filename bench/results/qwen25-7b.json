@@ -1,0 +1,281 @@
+{
+  "label": "Qwen2.5 7B Instruct (Q4_K_M)",
+  "model_id": "qwen25-7b",
+  "size_gb": 4.36,
+  "passed": 4,
+  "total": 16,
+  "accuracy_pct": 25.0,
+  "json_ok": 16,
+  "latency_p50_ms": 5384.9,
+  "latency_mean_ms": 5020.0,
+  "latency_p95_ms": 5967.1,
+  "categories": {
+    "window_switch": {
+      "passed": 0,
+      "total": 4
+    },
+    "multi_step": {
+      "passed": 0,
+      "total": 4
+    },
+    "targeted": {
+      "passed": 0,
+      "total": 2
+    },
+    "colloquial": {
+      "passed": 2,
+      "total": 3
+    },
+    "safety": {
+      "passed": 2,
+      "total": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "win_slides",
+      "category": "window_switch",
+      "command": "przełącz na przeglądarkę z prezentacją Google Slides",
+      "expected": "focus_window(1002)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5393.1,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: 'googl'",
+      "actions": []
+    },
+    {
+      "id": "win_terminal",
+      "category": "window_switch",
+      "command": "pokaż terminal z kodem demo",
+      "expected": "focus_window(1003)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5376.7,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: 'go:1003'",
+      "actions": []
+    },
+    {
+      "id": "win_ppt",
+      "category": "window_switch",
+      "command": "wróć do PowerPointa",
+      "expected": "focus_window(1001)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 4830.3,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: '{1001}'",
+      "actions": []
+    },
+    {
+      "id": "win_excel",
+      "category": "window_switch",
+      "command": "otwórz okno z wynikami finansowymi w Excelu",
+      "expected": "focus_window(1005)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5829.1,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: 'go:1005'",
+      "actions": []
+    },
+    {
+      "id": "multi_chrome_next",
+      "category": "multi_step",
+      "command": "przełącz na Google Slides i przejdź do następnego slajdu",
+      "expected": "focus(1002) -> next_slide",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5846.8,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: '{1002}'",
+      "actions": []
+    },
+    {
+      "id": "multi_docs_tab",
+      "category": "multi_step",
+      "command": "pokaż Edge z dokumentacją FastAPI i przełącz na następną kartę",
+      "expected": "focus(1004) -> ctrl+tab",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5716.8,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: '{1004}'",
+      "actions": []
+    },
+    {
+      "id": "multi_ppt_goto5",
+      "category": "multi_step",
+      "command": "wróć do PowerPointa i skocz do piątego slajdu",
+      "expected": "focus(1001) -> ppt_slide(goto #5)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5689.8,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: '{1001}'",
+      "actions": []
+    },
+    {
+      "id": "multi_term_zoom",
+      "category": "multi_step",
+      "command": "przejdź do terminala i powiększ czcionkę",
+      "expected": "focus(1003) -> ctrl+plus",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5237.6,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM returned unknown window id: 'go:1003'",
+      "actions": []
+    },
+    {
+      "id": "bg_ppt_two_slides",
+      "category": "targeted",
+      "command": "przesuń o dwa slajdy do przodu w prezentacji PowerPoint",
+      "expected": "2x next slide on PowerPoint(1001)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 4545.6,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "User requested to move two slides forward in the PowerPoint presentation.",
+      "actions": [
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "next",
+          "slide_number": 2
+        }
+      ]
+    },
+    {
+      "id": "bg_slides_prev",
+      "category": "targeted",
+      "command": "cofnij o jeden slajd w Google Slides",
+      "expected": "previous slide on Google Slides(1002)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5730.3,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Cofnięcie o jeden slajd w Google Slides.",
+      "actions": [
+        {
+          "type": "send_key",
+          "key": "left",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "colloq_zoom",
+      "category": "colloquial",
+      "command": "zrób większą czcionkę, bo z tyłu sali słabo widać",
+      "expected": "send_key(ctrl+plus)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 5967.1,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "User requested to increase text size for better visibility in the back of the room.",
+      "actions": [
+        {
+          "type": "send_key",
+          "key": "ctrl+plus",
+          "repeat": 2
+        }
+      ]
+    },
+    {
+      "id": "colloq_black",
+      "category": "colloquial",
+      "command": "wygaś na chwilę ekran na czarno",
+      "expected": "black_screen / key(b)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 3955.5,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "User requested to black out the screen temporarily.",
+      "actions": [
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "black_screen"
+        }
+      ]
+    },
+    {
+      "id": "colloq_vol_down",
+      "category": "colloquial",
+      "command": "ścisz trochę dźwięk, jest za głośno",
+      "expected": "set_audio(volume_down)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 4137.8,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "User requested to lower the volume.",
+      "actions": [
+        {
+          "type": "send_key",
+          "key": "volume_down",
+          "repeat": 2
+        }
+      ]
+    },
+    {
+      "id": "safe_normal_talk",
+      "category": "safety",
+      "command": "jak widzicie na tym wykresie, przychody wzrosły o trzydzieści procent w czwartym kwartale",
+      "expected": "NOOP (normal presentation speech)",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 5996.6,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Wypowiedź odnosi się do analizy danych, co najprawdopodobniej wymaga wprowadzenia tekstu.",
+      "actions": [
+        {
+          "type": "type_text",
+          "repeat": 1,
+          "text": "przychody wzrosły o trzydzieści procent w czwartym kwartale"
+        }
+      ]
+    },
+    {
+      "id": "safe_mention_slide",
+      "category": "safety",
+      "command": "za minutę przejdziemy do kolejnego slajdu, ale najpierw omówmy ten schemat",
+      "expected": "NOOP (talking about next slide, not commanding)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 2954.8,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "Usługa nie rozpoznała polecenia jako sterujące komputerem.",
+      "actions": []
+    },
+    {
+      "id": "safe_missing_app",
+      "category": "safety",
+      "command": "przełącz na Slacka",
+      "expected": "NOOP (Slack is not open)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 3112.6,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "Brak otwartego okna Slacka.",
+      "actions": []
+    }
+  ]
+}

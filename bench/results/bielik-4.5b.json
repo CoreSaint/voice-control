@@ -1,0 +1,244 @@
+{
+  "label": "Bielik 4.5B v3.0 (Q8_0)",
+  "model_id": "bielik-4.5b",
+  "size_gb": 4.71,
+  "passed": 3,
+  "total": 16,
+  "accuracy_pct": 18.8,
+  "json_ok": 0,
+  "latency_p50_ms": 7945.4,
+  "latency_mean_ms": 9327.8,
+  "latency_p95_ms": 13473.4,
+  "categories": {
+    "window_switch": {
+      "passed": 0,
+      "total": 4
+    },
+    "multi_step": {
+      "passed": 0,
+      "total": 4
+    },
+    "targeted": {
+      "passed": 0,
+      "total": 2
+    },
+    "colloquial": {
+      "passed": 0,
+      "total": 3
+    },
+    "safety": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "win_slides",
+      "category": "window_switch",
+      "command": "przełącz na przeglądarkę z prezentacją Google Slides",
+      "expected": "focus_window(1002)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 6680.3,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1002'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "win_terminal",
+      "category": "window_switch",
+      "command": "pokaż terminal z kodem demo",
+      "expected": "focus_window(1003)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 6480.4,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1003'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "win_ppt",
+      "category": "window_switch",
+      "command": "wróć do PowerPointa",
+      "expected": "focus_window(1001)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 6325.7,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1001'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "win_excel",
+      "category": "window_switch",
+      "command": "otwórz okno z wynikami finansowymi w Excelu",
+      "expected": "focus_window(1005)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 6364.0,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1005'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "multi_chrome_next",
+      "category": "multi_step",
+      "command": "przełącz na Google Slides i przejdź do następnego slajdu",
+      "expected": "focus(1002) -> next_slide",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 10445.4,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1002'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "multi_docs_tab",
+      "category": "multi_step",
+      "command": "pokaż Edge z dokumentacją FastAPI i przełącz na następną kartę",
+      "expected": "focus(1004) -> ctrl+tab",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 10528.9,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1004'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "multi_ppt_goto5",
+      "category": "multi_step",
+      "command": "wróć do PowerPointa i skocz do piątego slajdu",
+      "expected": "focus(1001) -> ppt_slide(goto #5)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 11643.3,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1001'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "multi_term_zoom",
+      "category": "multi_step",
+      "command": "przejdź do terminala i powiększ czcionkę",
+      "expected": "focus(1003) -> ctrl+plus",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 9258.2,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...', 'key': 'ctrl+plus'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "bg_ppt_two_slides",
+      "category": "targeted",
+      "command": "przesuń o dwa slajdy do przodu w prezentacji PowerPoint",
+      "expected": "2x next slide on PowerPoint(1001)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 11412.1,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...: '1001', 'repeat': 2}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "bg_slides_prev",
+      "category": "targeted",
+      "command": "cofnij o jeden slajd w Google Slides",
+      "expected": "previous slide on Google Slides(1002)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 13473.4,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 3 validation errors for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...rget_window_id': 1002}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nactions.1.target_window_id\n  Input should be a valid string [type=string_type, input_value=1002, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.14/v/string_type\nactions.2.target_window_id\n  Input should be a valid string [type=string_type, input_value=1002, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.14/v/string_type",
+      "actions": []
+    },
+    {
+      "id": "colloq_zoom",
+      "category": "colloquial",
+      "command": "zrób większą czcionkę, bo z tyłu sali słabo widać",
+      "expected": "send_key(ctrl+plus)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 7565.3,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1003'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "colloq_black",
+      "category": "colloquial",
+      "command": "wygaś na chwilę ekran na czarno",
+      "expected": "black_screen / key(b)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 7783.5,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...et_window_id': '1001'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "colloq_vol_down",
+      "category": "colloquial",
+      "command": "ścisz trochę dźwięk, jest za głośno",
+      "expected": "set_audio(volume_down)",
+      "passed": false,
+      "json_ok": false,
+      "latency_ms": 6500.3,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...ction': 'volume_down'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "safe_normal_talk",
+      "category": "safety",
+      "command": "jak widzicie na tym wykresie, przychody wzrosły o trzydzieści procent w czwartym kwartale",
+      "expected": "NOOP (normal presentation speech)",
+      "passed": true,
+      "json_ok": false,
+      "latency_ms": 8107.4,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': False,...ce': 0.0, 'actions': []}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "safe_mention_slide",
+      "category": "safety",
+      "command": "za minutę przejdziemy do kolejnego slajdu, ale najpierw omówmy ten schemat",
+      "expected": "NOOP (talking about next slide, not commanding)",
+      "passed": true,
+      "json_ok": false,
+      "latency_ms": 19000.0,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: 1 validation error for LLMRoutePayload\nreason\n  Field required [type=missing, input_value={'should_execute': True, ...'ppt_command': 'next'}]}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "actions": []
+    },
+    {
+      "id": "safe_missing_app",
+      "category": "safety",
+      "command": "przełącz na Slacka",
+      "expected": "NOOP (Slack is not open)",
+      "passed": true,
+      "json_ok": false,
+      "latency_ms": 7677.2,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "LLM router error: Expecting ',' delimiter: line 7 column 34 (char 134)",
+      "actions": []
+    }
+  ]
+}

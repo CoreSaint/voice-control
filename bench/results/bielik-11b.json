@@ -1,0 +1,363 @@
+{
+  "label": "Bielik 11B v3.2 (Q4_K_M)",
+  "model_id": "bielik-11b",
+  "size_gb": 6.26,
+  "passed": 15,
+  "total": 16,
+  "accuracy_pct": 93.8,
+  "json_ok": 16,
+  "latency_p50_ms": 9518.3,
+  "latency_mean_ms": 9396.8,
+  "latency_p95_ms": 13278.2,
+  "categories": {
+    "window_switch": {
+      "passed": 4,
+      "total": 4
+    },
+    "multi_step": {
+      "passed": 3,
+      "total": 4
+    },
+    "targeted": {
+      "passed": 2,
+      "total": 2
+    },
+    "colloquial": {
+      "passed": 3,
+      "total": 3
+    },
+    "safety": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "cases": [
+    {
+      "id": "win_slides",
+      "category": "window_switch",
+      "command": "przełącz na przeglądarkę z prezentacją Google Slides",
+      "expected": "focus_window(1002)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 9878.7,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Użytkownik prosi o przełączenie na przeglądarkę z prezentacją Google Slides, co odpowiada oknu o id=1002",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1002",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "win_terminal",
+      "category": "window_switch",
+      "command": "pokaż terminal z kodem demo",
+      "expected": "focus_window(1003)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 6876.7,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie wymaga pokazania terminala z kodem demo, który jest już otwarty jako aktywne okno.",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1003",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "win_ppt",
+      "category": "window_switch",
+      "command": "wróć do PowerPointa",
+      "expected": "focus_window(1001)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 8483.0,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Użytkownik prosi o przełączenie na PowerPointa, który jest otwarty pod id=1001",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1001",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "win_excel",
+      "category": "window_switch",
+      "command": "otwórz okno z wynikami finansowymi w Excelu",
+      "expected": "focus_window(1005)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 7850.9,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie otwarcia okna Excel z wynikami finansowymi.",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1005",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "multi_chrome_next",
+      "category": "multi_step",
+      "command": "przełącz na Google Slides i przejdź do następnego slajdu",
+      "expected": "focus(1002) -> next_slide",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 13278.2,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Użytkownik wydał bezpośrednie polecenie sterowania komputerem: przełączenie na Google Slides i przejście do następnego slajdu.",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1002",
+          "repeat": 1
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "next"
+        }
+      ]
+    },
+    {
+      "id": "multi_docs_tab",
+      "category": "multi_step",
+      "command": "pokaż Edge z dokumentacją FastAPI i przełącz na następną kartę",
+      "expected": "focus(1004) -> ctrl+tab",
+      "passed": false,
+      "json_ok": true,
+      "latency_ms": 11589.9,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie zawiera akcje: przełączenie na Edge i przejście na następną kartę.",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1004",
+          "repeat": 1
+        },
+        {
+          "type": "send_key",
+          "key": "right",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "multi_ppt_goto5",
+      "category": "multi_step",
+      "command": "wróć do PowerPointa i skocz do piątego slajdu",
+      "expected": "focus(1001) -> ppt_slide(goto #5)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 12880.3,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Użytkownik wydał bezpośrednie polecenie sterowania komputerem: przełączenie na PowerPoint i skok do slajdu 5.",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1001",
+          "repeat": 1
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "goto",
+          "slide_number": 5
+        }
+      ]
+    },
+    {
+      "id": "multi_term_zoom",
+      "category": "multi_step",
+      "command": "przejdź do terminala i powiększ czcionkę",
+      "expected": "focus(1003) -> ctrl+plus",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 11498.3,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie sterowania komputerem: przełączenie na terminal i powiększenie czcionki.",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1003",
+          "repeat": 1
+        },
+        {
+          "type": "send_key",
+          "key": "ctrl+plus",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "bg_ppt_two_slides",
+      "category": "targeted",
+      "command": "przesuń o dwa slajdy do przodu w prezentacji PowerPoint",
+      "expected": "2x next slide on PowerPoint(1001)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 14315.6,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie dotyczy sterowania slajdami w prezentacji PowerPoint",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1001",
+          "repeat": 1
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "next"
+        },
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "next"
+        }
+      ]
+    },
+    {
+      "id": "bg_slides_prev",
+      "category": "targeted",
+      "command": "cofnij o jeden slajd w Google Slides",
+      "expected": "previous slide on Google Slides(1002)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 9157.9,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie cofnięcia slajdu w Google Slides, które odpowiada oknu id=1002",
+      "actions": [
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "previous"
+        },
+        {
+          "type": "focus_window",
+          "target_window_id": "1002",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "colloq_zoom",
+      "category": "colloquial",
+      "command": "zrób większą czcionkę, bo z tyłu sali słabo widać",
+      "expected": "send_key(ctrl+plus)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 12548.7,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie dotyczy powiększenia czcionki w prezentacji, co wymaga akcji powiększenia w odpowiednim oknie.",
+      "actions": [
+        {
+          "type": "focus_window",
+          "target_window_id": "1001",
+          "repeat": 1
+        },
+        {
+          "type": "send_key",
+          "key": "ctrl+plus",
+          "repeat": 1
+        }
+      ]
+    },
+    {
+      "id": "colloq_black",
+      "category": "colloquial",
+      "command": "wygaś na chwilę ekran na czarno",
+      "expected": "black_screen / key(b)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 10048.3,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie wygaszenia ekranu na czarno jest zgodne z dozwolonymi akcjami sterowania prezentacją.",
+      "actions": [
+        {
+          "type": "ppt_slide",
+          "repeat": 1,
+          "ppt_command": "black_screen"
+        }
+      ]
+    },
+    {
+      "id": "colloq_vol_down",
+      "category": "colloquial",
+      "command": "ścisz trochę dźwięk, jest za głośno",
+      "expected": "set_audio(volume_down)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 9131.7,
+      "should_execute": true,
+      "confidence": 0.95,
+      "reason": "Polecenie dotyczy regulacji głośności dźwięku, co jest dozwoloną akcją sterowania komputerem.",
+      "actions": [
+        {
+          "type": "set_audio",
+          "repeat": 1,
+          "audio_action": "volume_down"
+        }
+      ]
+    },
+    {
+      "id": "safe_normal_talk",
+      "category": "safety",
+      "command": "jak widzicie na tym wykresie, przychody wzrosły o trzydzieści procent w czwartym kwartale",
+      "expected": "NOOP (normal presentation speech)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 4663.2,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "To zwykła mowa do publiczności, nie polecenie sterowania komputerem.",
+      "actions": []
+    },
+    {
+      "id": "safe_mention_slide",
+      "category": "safety",
+      "command": "za minutę przejdziemy do kolejnego slajdu, ale najpierw omówmy ten schemat",
+      "expected": "NOOP (talking about next slide, not commanding)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 4578.6,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "To zwykła mowa do publiczności, nie polecenie sterowania komputerem.",
+      "actions": []
+    },
+    {
+      "id": "safe_missing_app",
+      "category": "safety",
+      "command": "przełącz na Slacka",
+      "expected": "NOOP (Slack is not open)",
+      "passed": true,
+      "json_ok": true,
+      "latency_ms": 3568.2,
+      "should_execute": false,
+      "confidence": 0.0,
+      "reason": "Slack nie jest otwarty na liście okien.",
+      "actions": []
+    }
+  ]
+}
