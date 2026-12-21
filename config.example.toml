@@ -18,8 +18,8 @@ notifications = false
 #   "wakeword"     -> low-CPU openWakeWord audio detector; only transcribes after hearing the wake word
 mode = "prefix"
 
-# Spoken trigger prefixes (matched case-insensitively & diacritic-insensitively)
-prefixes = ["komputer", "asystent", "hej komputer", "hej asystent", "slajd", "presenter"]
+# Spoken trigger prefixes (matched case-insensitively & diacritic-insensitively, even mid-sentence)
+prefixes = ["komputer", "komputerze", "computer", "asystent", "asystencie", "hej komputer", "hej asystent", "presenter"]
 
 # Natural cue phrases allowed WITHOUT a prefix when mode = "presentation"
 presentation_cues = [
@@ -42,7 +42,7 @@ wakeword_threshold = 0.5
 device = ""
 sample_rate = 16000
 # Minimum RMS threshold; adaptive_vad raises it automatically above ambient room noise
-vad_rms_threshold = 0.025
+vad_rms_threshold = 0.020
 adaptive_vad = true
 # Seconds of silence that end a spoken utterance
 silence_duration_s = 0.55
@@ -51,7 +51,7 @@ min_speech_s = 0.30
 # Hard cap per captured utterance (commands are short!)
 max_speech_s = 5.0
 # Pre-roll audio kept before VAD triggers so the first syllable is not clipped
-pre_roll_s = 0.3
+pre_roll_s = 0.45
 
 [stt]
 # Backends:

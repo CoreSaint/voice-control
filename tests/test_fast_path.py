@@ -54,6 +54,15 @@ def test_fast_path_slide_number_and_counts() -> None:
     assert goto_word is not None
     assert goto_word.actions[0].slide_number == 5
 
+    goto_ordinal = match_fast_path("drugi slajd")
+    assert goto_ordinal is not None
+    assert goto_ordinal.actions[0].ppt_command == "goto"
+    assert goto_ordinal.actions[0].slide_number == 2
+
+    goto_ordinal2 = match_fast_path("przejdź na trzeci slajd proszę")
+    assert goto_ordinal2 is not None
+    assert goto_ordinal2.actions[0].slide_number == 3
+
     multi_fwd = match_fast_path("dwa slajdy dalej")
     assert multi_fwd is not None
     assert multi_fwd.actions[0].type == "send_key"

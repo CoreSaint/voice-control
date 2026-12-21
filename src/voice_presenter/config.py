@@ -22,10 +22,12 @@ class TriggerConfig(BaseModel):
     prefixes: list[str] = Field(
         default_factory=lambda: [
             "komputer",
+            "komputerze",
+            "computer",
             "asystent",
+            "asystencie",
             "hej komputer",
             "hej asystent",
-            "slajd",
             "presenter",
         ]
     )
@@ -48,12 +50,12 @@ class TriggerConfig(BaseModel):
 class AudioConfig(BaseModel):
     device: str = ""
     sample_rate: int = 16000
-    vad_rms_threshold: float = 0.025
+    vad_rms_threshold: float = 0.020
     adaptive_vad: bool = True
     silence_duration_s: float = 0.55
     min_speech_s: float = 0.30
     max_speech_s: float = 5.0
-    pre_roll_s: float = 0.3
+    pre_roll_s: float = 0.45
 
 
 class STTConfig(BaseModel):

@@ -68,10 +68,11 @@ class UtteranceCapture:
         return float(np.sqrt(np.mean(np.square(frame, dtype=np.float32)) + 1e-12))
 
     def effective_threshold(self) -> float:
-        """Dynamic threshold staying safely above ambient room noise."""
+        """Dynamic threshold staying above ambient room noise without over-suppressing speech."""
         if not self.config.adaptive_vad:
             return self.config.vad_rms_threshold
-        return max(self.config.vad_rms_threshold, self.noise_floor * 2.4)
+        adaptive = min(self.noise_floor * 1.8, 0.06)
+        return max(self.config.vad_rms_threshold, adaptive)
 
     def iter_utterances(
         self,
@@ -144,10 +145,10 @@ class UtteranceCapture:
 
                         rms = self._rms(frame)
 
-                        # Quick 0.5s startup ambient calibration (6 frames)
+                        # Quick 0.5s startup ambient calibration (6 frames, 25th percentile avoids speech spikes)
                         if self.config.adaptive_vad and len(calib_samples) < 6:
                             calib_samples.append(rms)
-                            self.noise_floor = float(np.median(calib_samples))
+                            self.noise_floor = float(np.percentile(calib_samples, 25))
                             if on_level:
                                 on_level(rms, self.effective_threshold())
                             continue

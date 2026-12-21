@@ -56,8 +56,8 @@ NUMBER_WORDS: dict[str, int] = {
     "ten": 10,
 }
 
-# Polite suffixes that presenters often add ("następny slajd proszę")
-TRAILING_FILLERS = re.compile(r"\b(prosze|poprosze|please|now|teraz)\b")
+# Conversational fillers that presenters often add around commands
+TRAILING_FILLERS = re.compile(r"\b(prosze|poprosze|please|now|teraz|no|dobra|okej|ok)\b")
 
 
 def normalize_text(text: str) -> str:
@@ -106,11 +106,20 @@ def match_fast_path(command: str) -> RouteDecision | None:
             raw_command=command,
         )
 
-    # 1. Jump to specific slide: "slajd 5", "slajd numer 5", "przejdz do slajdu 3", "go to slide 4"
+    # 1. Jump to specific slide:
+    #    - "slajd 5", "slajd numer 5", "przejdz do slajdu 3", "go to slide 4"
+    #    - "drugi slajd", "trzeci slajd", "na piąty slajd", "przejdź na drugi slajd"
     m = re.fullmatch(
-        r"(?:przejdz do |skocz do |idź do |idz do |go to )?(?:slajd(?:u)?|strony|strona|slide)\s+(?:numer\s+|nr\s+)?(\w+)",
+        r"(?:przejdz do |przejdz na |skocz do |skocz na |idz do |na |go to )?(?:slajd(?:u)?|strony|strona|slide)\s+(?:numer\s+|nr\s+)?(\w+)",
         cleaned,
     )
+    if not m:
+        m = re.fullmatch(
+            r"(?:przejdz na |przejdz do |skocz na |na |wlacz )?(\w+)\s+(?:slajd|strona|strone|slide)",
+            cleaned,
+        )
+        if m and m.group(1) in {"pierwszy", "pierwsza", "first"}:
+            m = None
     if m:
         num = _parse_number(m.group(1))
         if num is not None and 1 <= num <= 500:

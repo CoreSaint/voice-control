@@ -49,10 +49,8 @@ class SpokenTriggerGate:
                 if cmd:
                     return TriggerResult(triggered=True, command=cmd, matched_trigger=prefix)
 
-        # 2. Multi-word prefix anywhere inside a sentence (e.g. "... i dalej, hej komputer następny slajd")
+        # 2. Trigger word anywhere inside a continuous sentence (e.g. "no dobra, komputer, drugi slajd")
         for prefix in self._prefixes:
-            if " " not in prefix:
-                continue
             m = re.search(rf"(?:^|\s){re.escape(prefix)}\s+(.+)$", norm)
             if m:
                 extracted = self._extract_after_phrase(raw, prefix)
@@ -61,13 +59,24 @@ class SpokenTriggerGate:
 
         # 3. Natural presentation cues without a prefix (only in "presentation" mode)
         if self.config.mode == "presentation":
-            # Strip polite trailing words when checking natural cue matches
-            cue_norm = re.sub(r"\b(prosze|poprosze|please)\b", "", norm).strip()
-            cue_norm = re.sub(r"\s+", " ", cue_norm)
+            cue_norm = re.sub(
+                r"\b(prosze|poprosze|please|no|to|dobra|okej|ok|teraz|yyy|eee)\b", "", norm
+            )
+            cue_norm = re.sub(r"\s+", " ", cue_norm).strip()
             if cue_norm in self._cues:
                 return TriggerResult(
                     triggered=True,
                     command=raw,
+                    matched_trigger=f"cue:{cue_norm}",
+                )
+            # Also match short ordinal slide cues in presentation mode (e.g. "drugi slajd", "slajd 5")
+            if re.fullmatch(
+                r"(?:przejdz na |na )?(?:(?:pierwszy|drugi|trzeci|czwarty|piaty|szosty|siodmy|osmy|dziewiaty|dziesiaty)\s+slajd|slajd\s+(?:numer\s+|nr\s+)?\d{1,3})",
+                cue_norm,
+            ):
+                return TriggerResult(
+                    triggered=True,
+                    command=cue_norm,
                     matched_trigger=f"cue:{cue_norm}",
                 )
 
