@@ -125,6 +125,18 @@ def action_to_polish_phrase(actions: list[Action]) -> str:
     if primary.type == "type_text":
         return "Wpisano"
 
+    if primary.type == "word_doc" and primary.word_command:
+        word_phrases = {
+            "new": "Nowy dokument",
+            "save": "Zapisano dokument",
+            "save_as": "Zapisano dokument",
+            "close": "Zamknięto dokument",
+            "close_no_save": "Zamknięto bez zapisywania",
+            "quit": "Zamknięto Worda",
+            "quit_no_save": "Zamknięto Worda bez zapisywania",
+        }
+        return word_phrases.get(primary.word_command, "Gotowe")
+
     if primary.type == "send_key" and primary.key:
         k = primary.key.lower()
         if k.startswith("ctrl+") and len(k) == 6 and k[-1].isdigit():

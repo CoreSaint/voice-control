@@ -197,6 +197,28 @@ def test_fast_path_launch_popular_apps(phrase: str, expected_app: str) -> None:
 def test_fast_path_new_and_save_document() -> None:
     for phrase in ("otwórz nowy dokument.", "pusty dokument", "utwórz nowy dokument", "new document"):
         d = match_fast_path(phrase)
-        assert d is not None and d.actions[0].key == "ctrl+n", phrase
+        assert d is not None and d.actions[0].type == "word_doc" and d.actions[0].word_command == "new", phrase
+
     s = match_fast_path("zapisz dokument")
-    assert s is not None and s.actions[0].key == "ctrl+s"
+    assert s is not None and s.actions[0].type == "word_doc" and s.actions[0].word_command == "save"
+
+    sa = match_fast_path("zapisz dokument jako Wykład grudzień.")
+    assert sa is not None and sa.actions[0].type == "word_doc"
+    assert sa.actions[0].word_command == "save_as"
+    assert sa.actions[0].filename == "Wykład grudzień"
+
+    sa2 = match_fast_path("zapisz jako Notatka 1")
+    assert sa2 is not None and sa2.actions[0].word_command == "save_as"
+    assert sa2.actions[0].filename == "Notatka 1"
+
+    cns = match_fast_path("zamknij dokument bez zapisywania")
+    assert cns is not None and cns.actions[0].word_command == "close_no_save"
+
+    qns = match_fast_path("zamknij Worda bez zapisywania")
+    assert qns is not None and qns.actions[0].word_command == "quit_no_save"
+
+    qw = match_fast_path("zamknij Worda")
+    assert qw is not None and qw.actions[0].word_command == "quit"
+
+    cd = match_fast_path("zamknij dokument")
+    assert cd is not None and cd.actions[0].word_command == "close"

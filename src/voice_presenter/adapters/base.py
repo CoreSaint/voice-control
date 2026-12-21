@@ -10,7 +10,7 @@ import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
-from voice_presenter.models import AudioAction, PptCommand, WindowInfo
+from voice_presenter.models import AudioAction, PptCommand, WindowInfo, WordCommand
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,16 @@ class OSAdapter(ABC):
     def notify(self, title: str, message: str) -> None:
         """Show a non-blocking desktop notification (no-op by default)."""
 
+    def word_doc(self, command: WordCommand, filename: str | None = None) -> None:
+        """Control Word/document creation, saving, and closing (COM on Windows, keys elsewhere)."""
+        del filename
+        if command == "new":
+            self.send_key("ctrl+n")
+        elif command in {"save", "save_as"}:
+            self.send_key("ctrl+s")
+        elif command in {"close", "close_no_save", "quit", "quit_no_save"}:
+            self.send_key("ctrl+w")
+
     def launch_app(self, app: str) -> None:
         """Focus an allowlisted app if already open, otherwise launch it safely."""
         spec = ALLOWED_APPS.get(app.lower())
@@ -235,6 +245,9 @@ class MockOSAdapter(OSAdapter):
         target_window_id: str | None = None,
     ) -> None:
         self.events.append(("ppt_slide", command, slide_number, target_window_id))
+
+    def word_doc(self, command: WordCommand, filename: str | None = None) -> None:
+        self.events.append(("word_doc", command, filename))
 
     def notify(self, title: str, message: str) -> None:
         self.events.append(("notify", title, message))

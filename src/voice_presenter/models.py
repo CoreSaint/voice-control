@@ -14,7 +14,18 @@ ActionType = Literal[
     "type_text",
     "set_audio",
     "ppt_slide",
+    "word_doc",
     "noop",
+]
+
+WordCommand = Literal[
+    "new",
+    "save",
+    "save_as",
+    "close",
+    "close_no_save",
+    "quit",
+    "quit_no_save",
 ]
 
 AudioAction = Literal[
@@ -110,6 +121,15 @@ class Action(BaseModel):
         ge=1,
         le=500,
         description="1-based slide index when ppt_command == 'goto'.",
+    )
+    word_command: WordCommand | None = Field(
+        default=None,
+        description="Microsoft Word document command for word_doc.",
+    )
+    filename: str | None = Field(
+        default=None,
+        max_length=120,
+        description="Document name (without path) when word_command == 'save_as'.",
     )
 
 

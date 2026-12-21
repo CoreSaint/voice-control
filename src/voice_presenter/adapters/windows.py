@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from voice_presenter.adapters.base import OSAdapter
-from voice_presenter.models import AudioAction, PptCommand, WindowInfo
+from voice_presenter.models import AudioAction, PptCommand, WindowInfo, WordCommand
 
 logger = logging.getLogger(__name__)
 
@@ -521,6 +521,89 @@ class WindowsOSAdapter(OSAdapter):
 
         # Fallback to universal keystrokes (Google Slides, PDF, LibreOffice, etc.)
         super().ppt_slide(command, slide_number=slide_number, target_window_id=target_window_id)
+
+    def word_doc(self, command: WordCommand, filename: str | None = None) -> None:
+        """Native Microsoft Word COM automation for reliable document creation, save-as, and close."""
+        import re
+        from pathlib import Path
+
+        try:
+            with _com_apartment():
+                import win32com.client
+
+                try:
+                    word = win32com.client.GetActiveObject("Word.Application")
+                except Exception:
+                    if command == "new":
+                        word = win32com.client.Dispatch("Word.Application")
+                        word.Visible = True
+                    else:
+                        raise
+
+                if command == "new":
+                    word.Visible = True
+                    word.Documents.Add()
+                    word.Activate()
+                    return
+
+                if command == "quit_no_save":
+                    # wdDoNotSaveChanges = 0
+                    word.Quit(0)
+                    return
+
+                if command == "quit":
+                    if word.Documents.Count == 0 or all(
+                        bool(word.Documents(i).Saved) for i in range(1, word.Documents.Count + 1)
+                    ):
+                        word.Quit(0)
+                    else:
+                        # Ask user via Word's native prompt instead of silently discarding work
+                        word.Activate()
+                        word.Quit(-2)  # wdPromptToSaveChanges = -2
+                    return
+
+                if word.Documents.Count == 0:
+                    if command in {"save", "save_as"}:
+                        return
+                    return
+
+                doc = word.ActiveDocument
+                if command == "save":
+                    if getattr(doc, "Path", ""):
+                        doc.Save()
+                    else:
+                        word.Activate()
+                        self.send_key("ctrl+s")
+                    return
+
+                if command == "save_as":
+                    clean = re.sub(r'[\\/:*?"<>|]+', "", (filename or "").strip()).strip(" .")
+                    if not clean:
+                        word.Activate()
+                        self.send_key("ctrl+s")
+                        return
+                    if not clean.lower().endswith(".docx"):
+                        clean = f"{clean}.docx"
+                    desktop = Path.home() / "Desktop"
+                    target = desktop if desktop.is_dir() else Path.home()
+                    doc.SaveAs2(str(target / clean))
+                    return
+
+                if command == "close_no_save":
+                    doc.Close(0)  # wdDoNotSaveChanges = 0
+                    return
+
+                if command == "close":
+                    if bool(doc.Saved):
+                        doc.Close(0)
+                    else:
+                        word.Activate()
+                        doc.Close(-2)  # wdPromptToSaveChanges = -2
+                    return
+        except Exception as exc:  # noqa: BLE001 — fall back to keystrokes if Word COM unavailable
+            logger.debug("Word COM inactive/failed (%s); falling back to keystrokes", exc)
+
+        super().word_doc(command, filename=filename)
 
     def health_check(self) -> dict[str, str]:
         checks = {"adapter": self.name}

@@ -188,7 +188,26 @@ def match_fast_path(command: str) -> RouteDecision | None:
     ):
         return None
 
-    # 0b. New document / Save document shortcuts (e.g. "otwórz nowy dokument", "pusty dokument", "zapisz dokument")
+    # 0b. Word document lifecycle (new, save, save as <name>, close, close without saving, quit Word)
+    m_save_as = re.match(
+        r"^(?:(?:prosze|poprosze|teraz|dobra|okej|ok|czy mozesz|mozesz|moglbys)\s+)*"
+        r"(?:zapisz(?:\s+(?:ten\s+)?(?:dokument|plik))?\s+jako|save(?:\s+(?:this\s+)?(?:document|file))?\s+as)\s+(.+)$",
+        command.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_save_as:
+        raw_name = m_save_as.group(1).strip().rstrip(" .!?,;:")
+        if raw_name:
+            return RouteDecision(
+                should_execute=True,
+                confidence=0.98,
+                reason=f"Save Word document as {raw_name!r}",
+                actions=[Action(type="word_doc", word_command="save_as", filename=raw_name)],
+                source="fast_path",
+                latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                raw_command=command,
+            )
+
     if re.match(
         r"^(?:(?:otworz|otworzyc|utworz|utworzyc|stworz|stworzyc|zrob|zrobic|zaloz|nowy|pusty)\s+)*"
         r"(?:nowy dokument|pusty dokument|nowy plik|new document|blank document)(?:\b|$)",
@@ -197,19 +216,84 @@ def match_fast_path(command: str) -> RouteDecision | None:
         return RouteDecision(
             should_execute=True,
             confidence=0.98,
-            reason="New document (Ctrl+N)",
-            actions=[Action(type="send_key", key="ctrl+n")],
+            reason="New Word document",
+            actions=[Action(type="word_doc", word_command="new")],
             source="fast_path",
             latency_ms=round((time.perf_counter() - t0) * 1000, 2),
             raw_command=command,
         )
 
-    if cleaned in {"zapisz plik", "zapisz dokument", "save file", "save document"}:
+    if re.match(
+        r"^(?:zapisz|zapisac)\s+(?:ten\s+)?(?:plik|dokument)(?:\b|$)",
+        cleaned,
+    ) or cleaned in {"save file", "save document"}:
         return RouteDecision(
             should_execute=True,
             confidence=0.98,
-            reason="Save document (Ctrl+S)",
-            actions=[Action(type="send_key", key="ctrl+s")],
+            reason="Save Word document",
+            actions=[Action(type="word_doc", word_command="save")],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
+    if re.match(
+        r"^(?:zamknij|zamknac|wyjdz z)\s+(?:program\s+)?(?:worda|word)\s+(?:bez zapisywania|nie zapisuj|nie zapisujac)(?:\b|$)",
+        cleaned,
+    ) or cleaned in {"close word without saving", "quit word without saving"}:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason="Quit Word without saving",
+            actions=[Action(type="word_doc", word_command="quit_no_save")],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
+    if re.match(
+        r"^(?:zamknij|zamknac)(?:\s+(?:ten\s+)?(?:dokument|plik))?\s+(?:bez zapisywania|i nie zapisuj|nie zapisujac)(?:\b|$)",
+        cleaned,
+    ) or cleaned in {
+        "nie zapisuj i zamknij",
+        "nie zapisuj zamknij",
+        "odrzuc zmiany",
+        "close without saving",
+        "close document without saving",
+    }:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason="Close document without saving",
+            actions=[Action(type="word_doc", word_command="close_no_save")],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
+    if re.match(
+        r"^(?:zamknij|zamknac|wyjdz z)\s+(?:program\s+)?(?:worda|word)(?:\b|$)",
+        cleaned,
+    ) or cleaned in {"close word", "quit word"}:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason="Close Word",
+            actions=[Action(type="word_doc", word_command="quit")],
+            source="fast_path",
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            raw_command=command,
+        )
+
+    if re.match(
+        r"^(?:zamknij|zamknac)\s+(?:ten\s+)?(?:dokument|plik)(?:\b|$)",
+        cleaned,
+    ) or cleaned in {"close document", "close file"}:
+        return RouteDecision(
+            should_execute=True,
+            confidence=0.98,
+            reason="Close document",
+            actions=[Action(type="word_doc", word_command="close")],
             source="fast_path",
             latency_ms=round((time.perf_counter() - t0) * 1000, 2),
             raw_command=command,

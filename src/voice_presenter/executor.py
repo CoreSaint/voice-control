@@ -112,6 +112,8 @@ class ActionExecutor:
                 )
                 if i + 1 < count:
                     time.sleep(0.06)
+        elif action.type == "word_doc" and action.word_command:
+            self.adapter.word_doc(action.word_command, filename=action.filename)
 
     @staticmethod
     def _describe(action: Action) -> str:
@@ -137,4 +139,7 @@ class ActionExecutor:
                 else ""
             )
             return f"ppt_slide({action.ppt_command}{extra}{rep})"
+        if action.type == "word_doc" and action.word_command:
+            fn = f", {action.filename!r}" if action.filename else ""
+            return f"word_doc({action.word_command}{fn})"
         return "noop"
