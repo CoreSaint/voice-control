@@ -103,7 +103,25 @@ def test_fast_path_workspace_switch() -> None:
         "pokaż terminal z kodem",
         "otwórz okno z wykresami",
         "dzisiaj porozmawiamy o architekturze mikroserwisów",
+        "poprzedni slajd w Google Slides",
+        "następny slajd w PowerPoint",
+        "dalej przetwarza dane w tle",
     ],
 )
 def test_fast_path_defers_complex_or_normal_speech_to_llm(phrase: str) -> None:
     assert match_fast_path(phrase) is None
+
+
+def test_fast_path_leading_slide_phrases_with_trailing_narration() -> None:
+    # Real phrases captured in live Polish test session
+    d1 = match_fast_path("następny slajd sytuację.")
+    assert d1 is not None and d1.actions[0].ppt_command == "next"
+
+    d2 = match_fast_path("poprzedni slajd, bardzo dobrze.")
+    assert d2 is not None and d2.actions[0].ppt_command == "previous"
+
+    d3 = match_fast_path("poprzedni slajd i znowu będziemy ze...")
+    assert d3 is not None and d3.actions[0].ppt_command == "previous"
+
+    d4 = match_fast_path("drugi slajd i teraz omówimy wyniki")
+    assert d4 is not None and d4.actions[0].ppt_command == "goto" and d4.actions[0].slide_number == 2

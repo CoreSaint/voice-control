@@ -95,10 +95,10 @@ def match_fast_path(command: str) -> RouteDecision | None:
     if cleaned.startswith(("no ", "don t ", "dont ", "nie ")):
         return None
 
-    # Never greedily steal multi-step or window-switching commands from the LLM router
+    # Never greedily steal multi-step, app-targeted, or window-switching commands from the LLM router
     # (allow "pokaz slajdow" / "pokaz slajd N" to remain on the fast path)
     if re.search(
-        r"\b(przelacz|otworz|przegladark|terminal|okno|aplikacj|switch|focus|open|browser)\b",
+        r"\b(przelacz|otworz|przegladark|terminal|okno|aplikacj|powerpoint|google|chrome|edge|excel|switch|focus|open|browser)\b",
         cleaned,
     ):
         return None
@@ -284,5 +284,58 @@ def match_fast_path(command: str) -> RouteDecision | None:
 
     if cleaned in {"ciszej", "scisz", "volume down"}:
         return _decision("Volume down", [Action(type="set_audio", audio_action="volume_down")])
+
+    # 9. Leading multi-word slide commands followed by continuous presentation speech
+    #    e.g. "następny slajd sytuację", "poprzedni slajd, bardzo dobrze", "drugi slajd i teraz..."
+    #    (Single-word commands like "dalej" stay exact-match only to avoid false positives.)
+    leading_patterns: list[tuple[str, str, list[Action]]] = [
+        (
+            r"^(?:nastepny slajd|kolejny slajd|nastepna strona|kolejna strona|slajd dalej|next slide|next page)\b",
+            "Next slide (leading phrase)",
+            [Action(type="ppt_slide", ppt_command="next")],
+        ),
+        (
+            r"^(?:poprzedni slajd|poprzednia strona|cofnij slajd|slajd wstecz|previous slide|previous page)\b",
+            "Previous slide (leading phrase)",
+            [Action(type="ppt_slide", ppt_command="previous")],
+        ),
+        (
+            r"^(?:(?:przejdz na |na )?pierwszy slajd|poczatek prezentacji|first slide)\b",
+            "First slide (leading phrase)",
+            [Action(type="ppt_slide", ppt_command="first")],
+        ),
+        (
+            r"^(?:(?:przejdz na |na )?ostatni slajd|last slide)\b",
+            "Last slide (leading phrase)",
+            [Action(type="ppt_slide", ppt_command="last")],
+        ),
+        (
+            r"^(?:czarny ekran|zgas ekran|black screen)\b",
+            "Toggle black screen (leading phrase)",
+            [Action(type="ppt_slide", ppt_command="black_screen")],
+        ),
+    ]
+    for pattern, reason, actions in leading_patterns:
+        if re.match(pattern, cleaned):
+            return _decision(reason, actions)
+
+    # Leading slide number / ordinal with trailing speech: "slajd 5 i zobaczmy", "drugi slajd proszę teraz..."
+    m = re.match(
+        r"^(?:przejdz do |przejdz na |skocz do |na |go to )?"
+        r"(?:slajd(?:u)?|slide)\s+(?:numer\s+|nr\s+)?(\w+)\b",
+        cleaned,
+    )
+    if not m:
+        m = re.match(
+            r"^(?:przejdz na |na )?(drugi|trzeci|czwarty|piaty|szosty|siodmy|osmy|dziewiaty|dziesiaty)\s+(?:slajd|slide)\b",
+            cleaned,
+        )
+    if m:
+        num = _parse_number(m.group(1))
+        if num is not None and 1 <= num <= 500:
+            return _decision(
+                f"Jump to slide {num} (leading phrase)",
+                [Action(type="ppt_slide", ppt_command="goto", slide_number=num)],
+            )
 
     return None
