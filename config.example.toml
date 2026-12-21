@@ -19,7 +19,7 @@ notifications = false
 mode = "prefix"
 
 # Spoken trigger prefixes (matched case-insensitively & diacritic-insensitively, even mid-sentence)
-prefixes = ["komputer", "komputerze", "computer", "asystent", "asystencie", "hej komputer", "hej asystent", "presenter"]
+prefixes = ["komputer", "komputerze", "komputery", "computer", "asystent", "asystencie", "hej komputer", "hej asystent", "presenter"]
 
 # Natural cue phrases allowed WITHOUT a prefix when mode = "presentation"
 presentation_cues = [

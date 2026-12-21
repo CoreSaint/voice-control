@@ -57,7 +57,7 @@ NUMBER_WORDS: dict[str, int] = {
 }
 
 # Leading Polish fillers (excludes bare English "no" before English commands)
-LEADING_FILLERS = re.compile(r"^(?:(?:dobra|okej|ok|teraz|prosze|poprosze|no dobra|no to)\s+)+")
+LEADING_FILLERS = re.compile(r"^(?:(?:dobra|okej|ok|teraz|prosze|poprosze|no dobra|no to|eee|yyy|yy|ee|e)\s+)+")
 TRAILING_FILLERS = re.compile(r"(?:\s+(?:prosze|poprosze|please|now|teraz))+$")
 
 
@@ -96,13 +96,15 @@ def match_fast_path(command: str) -> RouteDecision | None:
         return None
 
     # Never greedily steal multi-step, app-targeted, or window-switching commands from the LLM router
-    # (allow "pokaz slajdow" / "pokaz slajd N" to remain on the fast path)
+    # (allow "pokaz slajdow" / "pokaz slajd N" / "pokaz panel N" to remain on the fast path)
     if re.search(
-        r"\b(przelacz|otworz|przegladark|terminal|okno|aplikacj|powerpoint|google|chrome|edge|excel|switch|focus|open|browser)\b",
+        r"\b(przelacz|otworz|przegladark|terminal|aplikacj|powerpoint|google|chrome|edge|excel|switch|focus|open|browser)\b",
         cleaned,
     ):
         return None
-    if re.search(r"\bpokaz\b", cleaned) and not re.search(r"\bpokaz\s+slajd", cleaned):
+    if re.search(r"\bpokaz\b", cleaned) and not re.search(
+        r"\bpokaz\s+(?:slajd|panel|pulpit|ekran|obszar)", cleaned
+    ):
         return None
 
     def _decision(reason: str, actions: list[Action]) -> RouteDecision:
@@ -253,11 +255,52 @@ def match_fast_path(command: str) -> RouteDecision | None:
     if cleaned in {"resetuj powiekszenie", "normalny rozmiar", "reset zoom"}:
         return _decision("Reset zoom", [Action(type="send_key", key="ctrl+0")])
 
-    if cleaned in {"nastepna karta", "kolejna karta", "nastepna zakladka", "kolejna zakladka", "next tab"}:
+    if cleaned in {
+        "nastepna karta",
+        "kolejna karta",
+        "karta kolejna",
+        "karta nastepna",
+        "nastepna zakladka",
+        "kolejna zakladka",
+        "zakladka kolejna",
+        "zakladka nastepna",
+        "next tab",
+    }:
         return _decision("Next browser tab", [Action(type="send_key", key="ctrl+tab")])
 
-    if cleaned in {"poprzednia karta", "poprzednia zakladka", "previous tab"}:
+    if cleaned in {
+        "poprzednia karta",
+        "karta poprzednia",
+        "poprzednia zakladka",
+        "zakladka poprzednia",
+        "previous tab",
+    }:
         return _decision("Previous browser tab", [Action(type="send_key", key="ctrl+shift+tab")])
+
+    if cleaned in {"odswiez", "odswiez strone", "przeladuj", "przeladuj strone", "refresh", "reload"}:
+        return _decision("Refresh page", [Action(type="send_key", key="f5")])
+
+    if cleaned in {
+        "poprzednie okno",
+        "wroc do poprzedniego okna",
+        "wroc do tamtego okna",
+        "poprzedni panel",
+        "wroc do poprzedniego panelu",
+        "previous window",
+    }:
+        return _decision("Switch to previous window", [Action(type="send_key", key="alt+tab")])
+
+    if cleaned in {"przewin w dol", "w dol", "nizej", "scroll down"}:
+        return _decision("Scroll down", [Action(type="send_key", key="page_down")])
+
+    if cleaned in {"przewin w gore", "w gore", "wyzej", "scroll up"}:
+        return _decision("Scroll up", [Action(type="send_key", key="page_up")])
+
+    if cleaned in {"pauza", "zatrzymaj wideo", "wznow wideo", "pause"}:
+        return _decision("Play/pause", [Action(type="send_key", key="space")])
+
+    if cleaned in {"zamknij karte", "zamknij zakladke", "close tab"}:
+        return _decision("Close tab", [Action(type="send_key", key="ctrl+w")])
 
     # Jump to browser tab 1..9: "zakładka 1", "zakładka numer 3", "karta druga", "tab 2"
     m = re.fullmatch(
@@ -277,9 +320,9 @@ def match_fast_path(command: str) -> RouteDecision | None:
                 [Action(type="send_key", key=f"ctrl+{tab_num}")],
             )
 
-    # 7. Workspace / virtual desktop switching
-    m = re.fullmatch(
-        r"(?:pulpit|obszar roboczy|ekran|workspace|desktop)\s+(?:numer\s+|nr\s+)?(\w+)",
+    # 7. Workspace / panel / virtual desktop switching (exact or leading phrase)
+    m = re.match(
+        r"^(?:pokaz |przejdz na |na )?(?:panel|pulpit|obszar roboczy|ekran|workspace|desktop)\s+(?:numer\s+|nr\s+)?(\w+)\b",
         cleaned,
     )
     if m:

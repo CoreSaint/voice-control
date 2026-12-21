@@ -136,3 +136,20 @@ def test_fast_path_browser_tab_numbers() -> None:
 
     t3 = match_fast_path("karta 5")
     assert t3 is not None and t3.actions[0].key == "ctrl+5"
+
+    # Expanded popular commands from live Polish testing
+    assert match_fast_path("zakładka kolejna") is not None
+    r = match_fast_path("e odśwież stronę.")
+    assert r is not None and r.actions[0].key == "f5"
+
+    p = match_fast_path("panel 3 i będzie")
+    assert p is not None and p.actions[0].type == "switch_workspace" and p.actions[0].workspace == 3
+
+    p2 = match_fast_path("pokaż panel drugi")
+    assert p2 is not None and p2.actions[0].workspace == 2
+
+    prev = match_fast_path("wróć do poprzedniego panelu.")
+    assert prev is not None and prev.actions[0].key == "alt+tab"
+
+    sc = match_fast_path("przewiń w dół")
+    assert sc is not None and sc.actions[0].key == "page_down"

@@ -25,6 +25,7 @@ class TriggerConfig(BaseModel):
         default_factory=lambda: [
             "komputer",
             "komputerze",
+            "komputery",
             "computer",
             "asystent",
             "asystencie",
