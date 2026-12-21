@@ -296,8 +296,23 @@ def match_fast_path(command: str) -> RouteDecision | None:
     if cleaned in {"przewin w gore", "w gore", "wyzej", "scroll up"}:
         return _decision("Scroll up", [Action(type="send_key", key="page_up")])
 
-    if cleaned in {"pauza", "zatrzymaj wideo", "wznow wideo", "pause"}:
-        return _decision("Play/pause", [Action(type="send_key", key="space")])
+    if cleaned in {
+        "pauza",
+        "zatrzymaj wideo",
+        "wznow wideo",
+        "wlacz wideo",
+        "odtworz",
+        "odtworz wideo",
+        "uruchom wideo",
+        "start wideo",
+        "play",
+        "play wideo",
+        "wideo play",
+        "graj",
+        "graj wideo",
+        "pause",
+    }:
+        return _decision("Play/pause media", [Action(type="send_key", key="space")])
 
     if cleaned in {"zamknij karte", "zamknij zakladke", "close tab"}:
         return _decision("Close tab", [Action(type="send_key", key="ctrl+w")])
@@ -322,7 +337,7 @@ def match_fast_path(command: str) -> RouteDecision | None:
 
     # 7. Workspace / panel / virtual desktop switching (exact or leading phrase)
     m = re.match(
-        r"^(?:pokaz |przejdz na |na )?(?:panel|pulpit|obszar roboczy|ekran|workspace|desktop)\s+(?:numer\s+|nr\s+)?(\w+)\b",
+        r"^(?:pokaz |przejdz na |wroc na |wroc |na )?(?:panel|pulpit|obszar roboczy|ekran|workspace|desktop)\s+(?:numer\s+|nr\s+)?(\w+)\b",
         cleaned,
     )
     if m:
